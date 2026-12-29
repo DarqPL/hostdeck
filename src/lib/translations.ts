@@ -1596,10 +1596,6 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Tự động kết nối lần lượt các máy chủ đã lưu khi mở khóa kho",
     en: "Connect to saved servers one by one after unlocking the vault",
   },
-  "settings.confirmDestructiveActions": {
-    vi: "Hỏi lại trước khi xóa / dọn rác",
-    en: "Confirm destructive actions",
-  },
   "settings.minimizeToSystemTrayOnCloseKeepsMcp": {
     vi: "Thu gọn xuống khay hệ thống khi bấm X (giữ MCP Server & SSH Tunnel chạy nền)",
     en: "Minimize to system tray on close (keeps MCP Server & SSH Tunnels running)",

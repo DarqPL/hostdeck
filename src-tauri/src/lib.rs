@@ -813,7 +813,6 @@ mod integration_tests {
                 default_monitor_interval_secs: 5,
                 terminal_font_size: 14,
                 default_ssh_timeout_secs: 20,
-                confirm_dangerous_commands: true,
                 minimize_to_tray: false,
                 auto_connect_on_unlock: true,
                 run_snippets_directly: true,

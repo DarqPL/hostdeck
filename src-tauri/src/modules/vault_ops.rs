@@ -32,7 +32,6 @@ pub struct AppSettings {
     pub default_monitor_interval_secs: u32,
     pub terminal_font_size: u32,
     pub default_ssh_timeout_secs: u32,
-    pub confirm_dangerous_commands: bool,
     #[serde(default)]
     pub minimize_to_tray: bool,
     #[serde(default)]
@@ -49,7 +48,6 @@ impl Default for AppSettings {
             default_monitor_interval_secs: 3,
             terminal_font_size: 13,
             default_ssh_timeout_secs: 15,
-            confirm_dangerous_commands: true,
             minimize_to_tray: false,
             auto_connect_on_unlock: false,
             run_snippets_directly: false,

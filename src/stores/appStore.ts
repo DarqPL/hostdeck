@@ -180,7 +180,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     defaultMonitorIntervalSecs: 3,
     terminalFontSize: 13,
     defaultSshTimeoutSecs: 15,
-    confirmDangerousCommands: true,
   },
   lang: (() => {
     try {

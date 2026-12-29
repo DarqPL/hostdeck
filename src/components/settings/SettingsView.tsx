@@ -343,18 +343,6 @@ export const SettingsView: React.FC = () => {
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
               <input
                 type="checkbox"
-                checked={form.confirmDangerousCommands}
-                onChange={(e) =>
-                  setForm({ ...form, confirmDangerousCommands: e.target.checked })
-                }
-                className="rounded"
-              />
-              {translate(lang, "settings.confirmDestructiveActions")}
-            </label>
-
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
-              <input
-                type="checkbox"
                 checked={!!form.minimizeToTray}
                 onChange={(e) =>
                   setForm({ ...form, minimizeToTray: e.target.checked })

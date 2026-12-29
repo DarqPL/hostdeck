@@ -216,8 +216,7 @@ impl Database {
                 auto_lock_mins INTEGER NOT NULL DEFAULT 15,
                 default_monitor_interval_secs INTEGER NOT NULL DEFAULT 3,
                 terminal_font_size INTEGER NOT NULL DEFAULT 13,
-                default_ssh_timeout_secs INTEGER NOT NULL DEFAULT 15,
-                confirm_dangerous_commands INTEGER NOT NULL DEFAULT 1
+                default_ssh_timeout_secs INTEGER NOT NULL DEFAULT 15
             );
 
             CREATE TABLE IF NOT EXISTS mcp_servers (
@@ -1616,7 +1615,7 @@ impl Database {
         let row: Option<AppSettings> = conn
             .query_row(
                 "SELECT auto_lock_mins, default_monitor_interval_secs, terminal_font_size,
-                        default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access
+                        default_ssh_timeout_secs, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access
                  FROM app_settings WHERE id = 1",
                 [],
                 |r| {
@@ -1625,11 +1624,10 @@ impl Database {
                         default_monitor_interval_secs: r.get::<_, u32>(1)?,
                         terminal_font_size: r.get::<_, u32>(2)?,
                         default_ssh_timeout_secs: r.get::<_, u32>(3)?,
-                        confirm_dangerous_commands: r.get::<_, i64>(4)? != 0,
-                        minimize_to_tray: r.get::<_, i64>(5).unwrap_or(0) != 0,
-                        auto_connect_on_unlock: r.get(6)?,
-                        run_snippets_directly: r.get(7)?,
-                        file_access: match r.get::<_, i64>(8)? {
+                        minimize_to_tray: r.get(4)?,
+                        auto_connect_on_unlock: r.get(5)?,
+                        run_snippets_directly: r.get(6)?,
+                        file_access: match r.get::<_, i64>(7)? {
                             0 => FileAccess::Full,
                             2 => FileAccess::ContentReadOnly,
                             _ => FileAccess::ReadOnly,
@@ -1668,7 +1666,6 @@ impl Database {
             default_monitor_interval_secs: settings.default_monitor_interval_secs.clamp(2, 60),
             terminal_font_size: settings.terminal_font_size.clamp(11, 20),
             default_ssh_timeout_secs: settings.default_ssh_timeout_secs.clamp(5, 120),
-            confirm_dangerous_commands: settings.confirm_dangerous_commands,
             minimize_to_tray: settings.minimize_to_tray,
             auto_connect_on_unlock: settings.auto_connect_on_unlock,
             run_snippets_directly: settings.run_snippets_directly,
@@ -1676,14 +1673,13 @@ impl Database {
         };
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.execute(
-            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(id) DO UPDATE SET
                 auto_lock_mins = excluded.auto_lock_mins,
                 default_monitor_interval_secs = excluded.default_monitor_interval_secs,
                 terminal_font_size = excluded.terminal_font_size,
                 default_ssh_timeout_secs = excluded.default_ssh_timeout_secs,
-                confirm_dangerous_commands = excluded.confirm_dangerous_commands,
                 minimize_to_tray = excluded.minimize_to_tray,
                 auto_connect_on_unlock = excluded.auto_connect_on_unlock,
                 run_snippets_directly = excluded.run_snippets_directly,
@@ -1693,7 +1689,6 @@ impl Database {
                 clamped.default_monitor_interval_secs,
                 clamped.terminal_font_size,
                 clamped.default_ssh_timeout_secs,
-                if clamped.confirm_dangerous_commands { 1i64 } else { 0i64 },
                 clamped.minimize_to_tray,
                 clamped.auto_connect_on_unlock,
                 clamped.run_snippets_directly,

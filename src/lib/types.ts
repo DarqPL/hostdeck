@@ -843,7 +843,6 @@ export interface AppSettings {
   defaultMonitorIntervalSecs: number;
   terminalFontSize: number;
   defaultSshTimeoutSecs: number;
-  confirmDangerousCommands: boolean;
   minimizeToTray?: boolean;
 }
 
