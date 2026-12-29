@@ -57,6 +57,14 @@ Desktop Linux VPS manager for Windows. Runs locally with no cloud sync and no re
 
 ![PM2 Manager](docs/screenshots/07-pm2.png)
 
+### Tmux Session Manager
+- Detects `tmux` on the VPS and lists sessions, windows, and panes with attached client count and relative created/active times.
+- Create, rename, or kill sessions; create, rename, or kill windows; split or kill panes; and switch the active window or pane.
+- Attach from a session, or double-click a pane to open a terminal tab directly on that window/pane. Detaching keeps the session running on the VPS.
+- Live pane preview (`capture-pane -e` with ANSI colors) refreshed every 2.5s, with pause/resume, line filter, copy output, and scroll-to-bottom.
+- Send text or multi-line commands with per-pane input history, plus a special-keys toolbar (Esc, Ctrl+C, Ctrl+D, Tab, Backspace, arrows, Enter).
+- Sessions are scoped to the SSH user and the default tmux socket; tmux and permission errors are surfaced in the UI.
+
 ### Open Ports & SSH Local Port Forwarding
 - Scans listening TCP/UDP sockets (`ss -tulpn`), flags public `0.0.0.0` vs local `127.0.0.1` bindings, and checks UFW rule status.
 - One-click SSH local port forwarding presets for **MySQL** (`127.0.0.1:3307 -> 3306`), **PostgreSQL** (`5433 -> 5432`), **Redis** (`6380 -> 6379`), **MongoDB** (`27018 -> 27017`), or custom ports for DBeaver / TablePlus without exposing database ports publicly.
@@ -182,7 +190,7 @@ npm install
 # 2. Run in development mode
 npm run tauri:dev
 
-# 3. Run Rust test suite (18 tests: Vault, SSH, PM2, MCP Server, Command Guard, E2E)
+# 3. Run Rust test suite (31 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 

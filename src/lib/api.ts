@@ -543,6 +543,35 @@ export const api = {
     invoke<string>("tmux_rename_session", { serverId, sessionId, newName }),
   tmuxKillSession: (serverId: string, sessionId: string) =>
     invoke<string>("tmux_kill_session", { serverId, sessionId }),
+  tmuxNewWindow: (
+    serverId: string,
+    sessionId: string,
+    name?: string | null,
+    startDir?: string | null
+  ) =>
+    invoke<string>("tmux_new_window", {
+      serverId,
+      sessionId,
+      name: name ?? null,
+      startDir: startDir ?? null,
+    }),
+  tmuxRenameWindow: (serverId: string, windowId: string, name: string) =>
+    invoke<string>("tmux_rename_window", { serverId, windowId, name }),
+  tmuxKillWindow: (serverId: string, windowId: string) =>
+    invoke<string>("tmux_kill_window", { serverId, windowId }),
+  tmuxSplitPane: (
+    serverId: string,
+    paneId: string,
+    direction: "horizontal" | "vertical"
+  ) => invoke<string>("tmux_split_pane", { serverId, paneId, direction }),
+  tmuxKillPane: (serverId: string, paneId: string) =>
+    invoke<string>("tmux_kill_pane", { serverId, paneId }),
+  tmuxSelectWindow: (serverId: string, windowId: string) =>
+    invoke<string>("tmux_select_window", { serverId, windowId }),
+  tmuxSelectPane: (serverId: string, paneId: string) =>
+    invoke<string>("tmux_select_pane", { serverId, paneId }),
+  tmuxSendKey: (serverId: string, paneId: string, key: string) =>
+    invoke<string>("tmux_send_key", { serverId, paneId, key }),
   tmuxCapturePane: (serverId: string, paneId: string, lines = 200) =>
     invoke<string>("tmux_capture_pane", { serverId, paneId, lines }),
   tmuxSendKeys: (
@@ -554,10 +583,21 @@ export const api = {
   tmuxAttach: (
     serverId: string,
     sessionId: string,
-    cols = 120,
-    rows = 34
+    opts?: {
+      cols?: number;
+      rows?: number;
+      windowId?: string | null;
+      paneId?: string | null;
+    }
   ) =>
-    invoke<string>("tmux_attach", { serverId, sessionId, cols, rows }),
+    invoke<string>("tmux_attach", {
+      serverId,
+      sessionId,
+      cols: opts?.cols ?? 120,
+      rows: opts?.rows ?? 34,
+      windowId: opts?.windowId ?? null,
+      paneId: opts?.paneId ?? null,
+    }),
 
   // SSH Local Port Forwarding
   tunnelList: (serverId?: string | null) =>

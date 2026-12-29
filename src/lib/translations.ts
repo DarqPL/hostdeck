@@ -1735,8 +1735,8 @@ const DICT: Record<string, { vi: string; en: string }> = {
     en: "Pane has no output.",
   },
   "tmux.sendPlaceholder": {
-    vi: "Gửi lệnh hoặc văn bản tới khung...",
-    en: "Send a command or text to the pane...",
+    vi: "Gửi lệnh hoặc văn bản tới khung... (Shift+Enter để xuống dòng, ↑/↓ để xem lịch sử)",
+    en: "Send a command or text to the pane... (Shift+Enter for a new line, ↑/↓ for history)",
   },
   "tmux.pressEnter": { vi: "Nhấn Enter", en: "Press Enter" },
   "tmux.send": { vi: "Gửi", en: "Send" },
@@ -1755,6 +1755,110 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "tmux.notInstalledHint": {
     vi: "Cài tmux trên VPS (ví dụ: apt install tmux hoặc dnf install tmux) rồi làm mới.",
     en: "Install tmux on the VPS (for example: apt install tmux or dnf install tmux), then refresh.",
+  },
+  "tmux.live": { vi: "Trực tiếp", en: "Live" },
+  "tmux.liveOnTitle": {
+    vi: "Tự động làm mới mỗi 2,5 giây (bấm để tạm dừng)",
+    en: "Auto-refresh every 2.5s (click to pause)",
+  },
+  "tmux.liveOffTitle": {
+    vi: "Đã tạm dừng tự động làm mới (bấm để bật)",
+    en: "Auto-refresh paused (click to resume)",
+  },
+  "tmux.copy": { vi: "Sao chép", en: "Copy" },
+  "tmux.copied": {
+    vi: "Đã sao chép nội dung khung.",
+    en: "Copied pane output.",
+  },
+  "tmux.copyFailed": {
+    vi: "Không thể sao chép nội dung.",
+    en: "Couldn't copy output.",
+  },
+  "tmux.filterPlaceholder": { vi: "Lọc dòng...", en: "Filter lines..." },
+  "tmux.noMatchingLines": {
+    vi: "Không có dòng phù hợp.",
+    en: "No matching lines.",
+  },
+  "tmux.scrollToBottom": { vi: "Xuống cuối", en: "Scroll to bottom" },
+  "tmux.sendKey": { vi: "Gửi phím {key}", en: "Send {key} key" },
+  "tmux.newWindow": { vi: "Cửa sổ mới", en: "New window" },
+  "tmux.newWindowTitle": { vi: "Tạo cửa sổ tmux", en: "Create tmux window" },
+  "tmux.windowName": { vi: "Tên cửa sổ", en: "Window name" },
+  "tmux.windowNameHint": {
+    vi: "Tùy chọn khi tạo mới; tối đa 64 ký tự.",
+    en: "Optional when creating; max 64 characters.",
+  },
+  "tmux.windowNameInvalid": {
+    vi: "Tên cửa sổ phải từ 1–64 ký tự in được.",
+    en: "Window name must be 1-64 printable characters.",
+  },
+  "tmux.renameWindow": { vi: "Đổi tên cửa sổ", en: "Rename window" },
+  "tmux.renameWindowTitle": {
+    vi: "Đổi tên cửa sổ tmux",
+    en: "Rename tmux window",
+  },
+  "tmux.killWindow": { vi: "Đóng cửa sổ", en: "Kill window" },
+  "tmux.killWindowConfirmTitle": {
+    vi: "Đóng cửa sổ {name}?",
+    en: "Kill window {name}?",
+  },
+  "tmux.killWindowConfirmMessage": {
+    vi: "Tất cả khung trong cửa sổ này sẽ bị đóng. Nếu đây là cửa sổ cuối cùng, phiên sẽ kết thúc.",
+    en: "All panes in this window will be closed. If it is the last window, the session will end.",
+  },
+  "tmux.windowCreatedToast": {
+    vi: "Đã tạo cửa sổ mới.",
+    en: "Created a new window.",
+  },
+  "tmux.windowRenamedToast": {
+    vi: "Đã đổi tên cửa sổ thành {name}.",
+    en: "Renamed window to {name}.",
+  },
+  "tmux.windowKilledToast": {
+    vi: "Đã đóng cửa sổ {name}.",
+    en: "Killed window {name}.",
+  },
+  "tmux.selectWindow": {
+    vi: "Đặt làm cửa sổ đang hoạt động",
+    en: "Make active window",
+  },
+  "tmux.selectPane": {
+    vi: "Đặt làm khung đang hoạt động",
+    en: "Make active pane",
+  },
+  "tmux.splitRight": { vi: "Chia sang phải", en: "Split right" },
+  "tmux.splitDown": { vi: "Chia xuống dưới", en: "Split down" },
+  "tmux.paneSplitToast": { vi: "Đã chia khung.", en: "Split pane." },
+  "tmux.killPane": { vi: "Đóng khung", en: "Kill pane" },
+  "tmux.killPaneConfirmTitle": {
+    vi: "Đóng khung {id}?",
+    en: "Kill pane {id}?",
+  },
+  "tmux.killPaneConfirmMessage": {
+    vi: "Tiến trình đang chạy trong khung này sẽ bị dừng.",
+    en: "The process running in this pane will be terminated.",
+  },
+  "tmux.paneKilledToast": {
+    vi: "Đã đóng khung {id}.",
+    en: "Killed pane {id}.",
+  },
+  "tmux.killConfirmAttachedMessage": {
+    vi: "Có {count} client đang gắn vào phiên này; client sẽ bị ngắt kết nối. Tất cả cửa sổ và tiến trình đang chạy trong phiên này sẽ bị dừng.",
+    en: "There are {count} attached client(s); they will be disconnected. All windows and running processes in this session will be terminated.",
+  },
+  "tmux.justNow": { vi: "vừa xong", en: "just now" },
+  "tmux.secondsAgo": { vi: "{count} giây trước", en: "{count}s ago" },
+  "tmux.minutesAgo": { vi: "{count} phút trước", en: "{count}m ago" },
+  "tmux.hoursAgo": { vi: "{count} giờ trước", en: "{count}h ago" },
+  "tmux.daysAgo": { vi: "{count} ngày trước", en: "{count}d ago" },
+  "tmux.activeTime": { vi: "hoạt động {time}", en: "active {time}" },
+  "tmux.attachHint": {
+    vi: "Nhấp đúp để gắn vào phiên",
+    en: "Double-click to attach to session",
+  },
+  "tmux.attachPaneHint": {
+    vi: "Nhấp đúp để gắn vào cửa sổ và khung này",
+    en: "Double-click to attach to this window and pane",
   },
 };
 

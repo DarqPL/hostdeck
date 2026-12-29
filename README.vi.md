@@ -57,6 +57,14 @@
 
 ![PM2 Manager](docs/screenshots/07-pm2.png)
 
+### Quản lý phiên Tmux
+- Tự nhận diện `tmux` trên VPS, liệt kê phiên, cửa sổ và khung kèm số client đang gắn và thời gian tạo/hoạt động tương đối.
+- Tạo, đổi tên hoặc kết thúc phiên; tạo, đổi tên hoặc đóng cửa sổ; chia hoặc đóng khung; chuyển cửa sổ hoặc khung đang hoạt động.
+- Gắn vào phiên hoặc nhấp đúp vào khung để mở tab Terminal đúng cửa sổ/khung đó; tách ra vẫn giữ phiên chạy trên VPS.
+- Xem trước nội dung khung trực tiếp (`capture-pane -e` có màu ANSI), tự làm mới mỗi 2,5 giây, có thể tạm dừng, lọc dòng, sao chép nội dung và cuộn xuống cuối.
+- Gửi văn bản hoặc lệnh nhiều dòng với lịch sử theo từng khung, kèm thanh phím nhanh (Esc, Ctrl+C, Ctrl+D, Tab, Backspace, các phím mũi tên, Enter).
+- Phiên hiển thị theo người dùng SSH và socket tmux mặc định; lỗi tmux hoặc lỗi quyền truy cập được hiển thị trực tiếp trên giao diện.
+
 ### Cổng mở & SSH Local Port Forwarding
 - Quét cổng TCP/UDP (`ss -tulpn`), phân biệt cổng mở ra `0.0.0.0` (Public) và `127.0.0.1` (Localhost), đối chiếu trực tiếp với UFW.
 - Mở SSH Local Port Forward 1 bấm cho **MySQL** (`127.0.0.1:3307 -> 3306`), **PostgreSQL** (`5433 -> 5432`), **Redis** (`6380 -> 6379`), **MongoDB** (`27018 -> 27017`) hoặc cổng tùy chọn để kết nối bằng DBeaver / TablePlus mà không cần mở cổng DB ra ngoài.
@@ -182,7 +190,7 @@ npm install
 # 2. Chạy chế độ dev
 npm run tauri:dev
 
-# 3. Chạy kiểm thử Rust (18 tests: Vault, SSH, PM2, MCP Server, Command Guard, E2E)
+# 3. Chạy kiểm thử Rust (31 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 

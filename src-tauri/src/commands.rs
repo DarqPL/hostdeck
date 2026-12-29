@@ -2336,6 +2336,142 @@ pub async fn tmux_kill_session(
 }
 
 #[tauri::command]
+pub async fn tmux_new_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    session_id: String,
+    name: Option<String>,
+    start_dir: Option<String>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::new_window(
+        &state.ssh_pool,
+        &server_id,
+        &session_id,
+        name.as_deref(),
+        start_dir.as_deref(),
+    )
+    .await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.new_window",
+        &session_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_rename_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    window_id: String,
+    name: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::rename_window(&state.ssh_pool, &server_id, &window_id, &name).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.rename_window",
+        &window_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_kill_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    window_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::kill_window(&state.ssh_pool, &server_id, &window_id).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.kill_window",
+        &window_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_split_pane(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+    direction: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::split_pane(&state.ssh_pool, &server_id, &pane_id, &direction).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.split_pane",
+        &pane_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_kill_pane(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::kill_pane(&state.ssh_pool, &server_id, &pane_id).await?;
+    state
+        .db
+        .log_audit(Some(&server_id), "tmux.kill_pane", &pane_id, "ok", &msg);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_select_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    window_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    tmux::select_window(&state.ssh_pool, &server_id, &window_id).await
+}
+
+#[tauri::command]
+pub async fn tmux_select_pane(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    tmux::select_pane(&state.ssh_pool, &server_id, &pane_id).await
+}
+
+#[tauri::command]
+pub async fn tmux_send_key(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+    key: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::send_key(&state.ssh_pool, &server_id, &pane_id, &key).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.send_key",
+        &pane_id,
+        "ok",
+        &key,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
 pub async fn tmux_capture_pane(
     state: State<'_, AppState>,
     server_id: String,
@@ -2378,9 +2514,17 @@ pub async fn tmux_attach(
     session_id: String,
     cols: u32,
     rows: u32,
+    window_id: Option<String>,
+    pane_id: Option<String>,
 ) -> AppResult<String> {
     let _ = state.vault.get_key()?;
     let command = tmux::attach_command(&session_id)?;
+    if let Some(window_id) = window_id.as_deref() {
+        tmux::select_window(&state.ssh_pool, &server_id, window_id).await?;
+    }
+    if let Some(pane_id) = pane_id.as_deref() {
+        tmux::select_pane(&state.ssh_pool, &server_id, pane_id).await?;
+    }
     let sid = state
         .terminals
         .open_session(app, &state.ssh_pool, &server_id, cols, rows, Some(&command))

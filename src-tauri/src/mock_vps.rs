@@ -152,11 +152,13 @@ impl MockTmuxState {
                                 height: 36,
                                 pid: 1690,
                                 lines: vec![
-                                    "$ npm run dev".into(),
-                                    "  ready - started server on 0.0.0.0:3000, url: http://localhost:3000".into(),
+                                    "\x1b[1;32m$ npm run dev\x1b[0m".into(),
+                                    "  \x1b[32m✓\x1b[0m ready - started server on 0.0.0.0:3000, url: http://localhost:3000".into(),
                                     "  compiling / ...".into(),
-                                    "  compiled / in 420ms".into(),
-                                    "GET / 200 in 18ms".into(),
+                                    "  \x1b[36mcompiled\x1b[0m / in 420ms".into(),
+                                    "\x1b[90mGET / 200 in 18ms\x1b[0m".into(),
+                                    "\x1b[33mGET /api/orders 200 in 34ms\x1b[0m".into(),
+                                    "\x1b[90mGET /api/health 200 in 2ms\x1b[0m".into(),
                                 ],
                             }],
                         },
@@ -233,6 +235,53 @@ impl MockTmuxState {
             .find(|pane| pane.id == target)
     }
 
+    fn find_window_location(&self, target: &str) -> Option<(usize, usize)> {
+        let target = target.trim();
+        for (si, session) in self.sessions.iter().enumerate() {
+            for (wi, window) in session.windows.iter().enumerate() {
+                if window.id == target {
+                    return Some((si, wi));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_pane_location(&self, target: &str) -> Option<(usize, usize, usize)> {
+        let target = target.trim();
+        for (si, session) in self.sessions.iter().enumerate() {
+            for (wi, window) in session.windows.iter().enumerate() {
+                for (pi, pane) in window.panes.iter().enumerate() {
+                    if pane.id == target {
+                        return Some((si, wi, pi));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn normalize_state(&mut self) {
+        for session in &mut self.sessions {
+            session.windows.retain(|window| !window.panes.is_empty());
+        }
+        self.sessions.retain(|session| !session.windows.is_empty());
+        for session in &mut self.sessions {
+            if !session.windows.iter().any(|window| window.active) {
+                if let Some(first) = session.windows.first_mut() {
+                    first.active = true;
+                }
+            }
+            for window in &mut session.windows {
+                if !window.panes.iter().any(|pane| pane.active) {
+                    if let Some(first) = window.panes.first_mut() {
+                        first.active = true;
+                    }
+                }
+            }
+        }
+    }
+
     fn render_overview(&self) -> String {
         let mut out =
             String::from("__HOSTDECK_TMUX_VERSION__\ntmux 3.4\n__HOSTDECK_TMUX_SESSIONS__\n");
@@ -295,6 +344,69 @@ fn tmux_arg(args: &[&str], flag: &str) -> Option<String> {
     args.windows(2)
         .find(|pair| pair[0] == flag)
         .map(|pair| unquote_shell_arg(pair[1]))
+}
+
+/// Parses one shell word (single/double quoted or bare) and returns the
+/// decoded value plus the unconsumed remainder.
+fn split_shell_word(input: &str) -> Option<(String, String)> {
+    let mut out = String::new();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut end = 0usize;
+    let mut any = false;
+    for (idx, ch) in input.char_indices() {
+        if in_single {
+            if ch == '\'' {
+                in_single = false;
+            } else {
+                out.push(ch);
+            }
+            any = true;
+            end = idx + ch.len_utf8();
+        } else if in_double {
+            if ch == '"' {
+                in_double = false;
+            } else {
+                out.push(ch);
+            }
+            any = true;
+            end = idx + ch.len_utf8();
+        } else if ch == '\'' {
+            in_single = true;
+            any = true;
+            end = idx + 1;
+        } else if ch == '"' {
+            in_double = true;
+            any = true;
+            end = idx + 1;
+        } else if ch.is_whitespace() {
+            break;
+        } else {
+            out.push(ch);
+            any = true;
+            end = idx + ch.len_utf8();
+        }
+    }
+    if !any {
+        return None;
+    }
+    let rest = input.get(end..).unwrap_or("").trim_start().to_string();
+    Some((out, rest))
+}
+
+fn tmux_flag_value(trimmed: &str, flag: &str) -> Option<String> {
+    let (_, after) = trimmed.split_once(flag)?;
+    split_shell_word(after.trim_start()).map(|(value, _)| value)
+}
+
+/// Splits out the token following `flag` and returns the remaining command
+/// text. Used for commands whose final argument may contain spaces.
+fn tmux_arg_and_rest(trimmed: &str, flag: &str) -> Option<(String, String)> {
+    let (_, after) = trimmed.split_once(flag)?;
+    let after = after.trim_start();
+    let cut = after.find(char::is_whitespace)?;
+    let (token, rest) = after.split_at(cut);
+    Some((unquote_shell_arg(token), rest.trim().to_string()))
 }
 
 #[derive(Clone)]
@@ -765,6 +877,181 @@ udp   UNCONN 0      0      0.0.0.0:51820       0.0.0.0:*         users:((\"wireg
                     }
                     None => (format!("can't find session: {target}\n"), 1),
                 }
+            }
+            "new-window" | "neww" => {
+                let Some(target) = tmux_arg(args, "-t") else {
+                    return ("usage: tmux new-window -t <session>\n".into(), 1);
+                };
+                let Some(si) = state.find_session_idx(&target) else {
+                    return (format!("can't find session: {target}\n"), 1);
+                };
+                let window_id = format!("@{}", state.next_window_id);
+                let pane_id = format!("%{}", state.next_pane_id);
+                let pid = state.next_pid;
+                state.next_window_id += 1;
+                state.next_pane_id += 1;
+                state.next_pid += 1;
+                let name = tmux_flag_value(trimmed, "-n")
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| "main".into());
+                let start_dir =
+                    tmux_flag_value(trimmed, "-c").unwrap_or_else(|| "/root".into());
+                let prompt_dir = if start_dir == "/root" {
+                    "~"
+                } else {
+                    start_dir.as_str()
+                };
+                let next_index = {
+                    let windows = &state.sessions[si].windows;
+                    let mut index = 0u32;
+                    while windows.iter().any(|window| window.index == index) {
+                        index += 1;
+                    }
+                    index
+                };
+                let session = &mut state.sessions[si];
+                for window in &mut session.windows {
+                    window.active = false;
+                }
+                session.activity = Utc::now().timestamp();
+                session.windows.push(MockTmuxWindow {
+                    id: window_id,
+                    index: next_index,
+                    name: name.clone(),
+                    active: true,
+                    panes: vec![MockTmuxPane {
+                        id: pane_id,
+                        index: 0,
+                        title: name,
+                        current_command: "bash".into(),
+                        active: true,
+                        width: 120,
+                        height: 34,
+                        pid,
+                        lines: vec![format!("root@demo-ubuntu-sg01:{prompt_dir}# ")],
+                    }],
+                });
+                (String::new(), 0)
+            }
+            "rename-window" | "renamew" => {
+                let Some((target, rest)) = tmux_arg_and_rest(trimmed, "-t") else {
+                    return ("usage: tmux rename-window -t <window> <name>\n".into(), 1);
+                };
+                let new_name = unquote_shell_arg(&rest);
+                if new_name.is_empty() {
+                    return ("usage: tmux rename-window -t <window> <name>\n".into(), 1);
+                }
+                let Some((si, wi)) = state.find_window_location(&target) else {
+                    return (format!("can't find window: {target}\n"), 1);
+                };
+                state.sessions[si].windows[wi].name = new_name;
+                state.sessions[si].activity = Utc::now().timestamp();
+                (String::new(), 0)
+            }
+            "kill-window" => {
+                let Some(target) = tmux_arg(args, "-t") else {
+                    return ("usage: tmux kill-window -t <window>\n".into(), 1);
+                };
+                let Some((si, wi)) = state.find_window_location(&target) else {
+                    return (format!("can't find window: {target}\n"), 1);
+                };
+                state.sessions[si].windows.remove(wi);
+                state.normalize_state();
+                (String::new(), 0)
+            }
+            "split-window" | "splitw" => {
+                let Some(target) = tmux_arg(args, "-t") else {
+                    return ("usage: tmux split-window [-h|-v] -t <pane>\n".into(), 1);
+                };
+                let horizontal = args.contains(&"-h");
+                let vertical = args.contains(&"-v");
+                if !horizontal && !vertical {
+                    return ("usage: tmux split-window [-h|-v] -t <pane>\n".into(), 1);
+                }
+                let Some((si, wi, pi)) = state.find_pane_location(&target) else {
+                    return (format!("can't find pane: {target}\n"), 1);
+                };
+                let pane_id = format!("%{}", state.next_pane_id);
+                let pid = state.next_pid;
+                state.next_pane_id += 1;
+                state.next_pid += 1;
+                let (width, height) = {
+                    let pane = &state.sessions[si].windows[wi].panes[pi];
+                    (pane.width, pane.height)
+                };
+                let (new_w, new_h) = if horizontal {
+                    ((width / 2).max(20), height)
+                } else {
+                    (width, (height / 2).max(5))
+                };
+                let next_index = state.sessions[si].windows[wi]
+                    .panes
+                    .iter()
+                    .map(|pane| pane.index)
+                    .max()
+                    .unwrap_or(0)
+                    + 1;
+                let window = &mut state.sessions[si].windows[wi];
+                for pane in &mut window.panes {
+                    pane.active = false;
+                }
+                window.panes.push(MockTmuxPane {
+                    id: pane_id,
+                    index: next_index,
+                    title: "shell".into(),
+                    current_command: "bash".into(),
+                    active: true,
+                    width: new_w,
+                    height: new_h,
+                    pid,
+                    lines: vec!["root@demo-ubuntu-sg01:~# ".into()],
+                });
+                state.sessions[si].activity = Utc::now().timestamp();
+                (String::new(), 0)
+            }
+            "kill-pane" => {
+                let Some(target) = tmux_arg(args, "-t") else {
+                    return ("usage: tmux kill-pane -t <pane>\n".into(), 1);
+                };
+                let Some((si, wi, pi)) = state.find_pane_location(&target) else {
+                    return (format!("can't find pane: {target}\n"), 1);
+                };
+                state.sessions[si].windows[wi].panes.remove(pi);
+                state.normalize_state();
+                (String::new(), 0)
+            }
+            "select-window" | "selectw" => {
+                let Some(target) = tmux_arg(args, "-t") else {
+                    return ("usage: tmux select-window -t <window>\n".into(), 1);
+                };
+                let Some((si, wi)) = state.find_window_location(&target) else {
+                    return (format!("can't find window: {target}\n"), 1);
+                };
+                let session = &mut state.sessions[si];
+                for (index, window) in session.windows.iter_mut().enumerate() {
+                    window.active = index == wi;
+                }
+                session.activity = Utc::now().timestamp();
+                (String::new(), 0)
+            }
+            "select-pane" | "selectp" => {
+                let Some(target) = tmux_arg(args, "-t") else {
+                    return ("usage: tmux select-pane -t <pane>\n".into(), 1);
+                };
+                let Some((si, wi, pi)) = state.find_pane_location(&target) else {
+                    return (format!("can't find pane: {target}\n"), 1);
+                };
+                let session = &mut state.sessions[si];
+                for (window_index, window) in session.windows.iter_mut().enumerate() {
+                    window.active = window_index == wi;
+                    if window_index == wi {
+                        for (pane_index, pane) in window.panes.iter_mut().enumerate() {
+                            pane.active = pane_index == pi;
+                        }
+                    }
+                }
+                session.activity = Utc::now().timestamp();
+                (String::new(), 0)
             }
             "capture-pane" => {
                 let Some(target) = tmux_arg(args, "-t") else {

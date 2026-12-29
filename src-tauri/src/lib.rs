@@ -270,6 +270,14 @@ pub fn run() {
             commands::tmux_create_session,
             commands::tmux_rename_session,
             commands::tmux_kill_session,
+            commands::tmux_new_window,
+            commands::tmux_rename_window,
+            commands::tmux_kill_window,
+            commands::tmux_split_pane,
+            commands::tmux_kill_pane,
+            commands::tmux_select_window,
+            commands::tmux_select_pane,
+            commands::tmux_send_key,
             commands::tmux_capture_pane,
             commands::tmux_send_keys,
             commands::tmux_attach,
@@ -960,13 +968,79 @@ mod integration_tests {
         modules::tmux::rename_session(&pool, &server_id, &created.id, "e2e-renamed")
             .await
             .expect("rename tmux session");
-        modules::tmux::send_keys(&pool, &server_id, &pane_id, "echo hostdeck-tmux", true)
+        modules::tmux::send_keys(
+            &pool,
+            &server_id,
+            &pane_id,
+            "echo hostdeck-tmux\nLINE_TWO",
+            true,
+        )
+        .await
+        .expect("send tmux keys");
+        modules::tmux::send_key(&pool, &server_id, &pane_id, "ctrl_c")
             .await
-            .expect("send tmux keys");
+            .expect("send tmux special key");
         let captured = modules::tmux::capture_pane(&pool, &server_id, &pane_id, 50)
             .await
             .expect("capture tmux pane");
         assert!(captured.contains("echo hostdeck-tmux"));
+        assert!(captured.contains("LINE_TWO"));
+
+        modules::tmux::split_pane(&pool, &server_id, &pane_id, "horizontal")
+            .await
+            .expect("split tmux pane");
+        let tmux_split = modules::tmux::overview(&pool, &server_id)
+            .await
+            .expect("tmux overview after split");
+        let split_session = tmux_split
+            .sessions
+            .iter()
+            .find(|session| session.id == created.id)
+            .expect("session after split");
+        assert_eq!(split_session.windows[0].panes.len(), 2);
+        let extra_pane = split_session.windows[0]
+            .panes
+            .iter()
+            .find(|pane| pane.id != pane_id)
+            .expect("new split pane")
+            .id
+            .clone();
+        modules::tmux::select_pane(&pool, &server_id, &extra_pane)
+            .await
+            .expect("select tmux pane");
+        modules::tmux::kill_pane(&pool, &server_id, &extra_pane)
+            .await
+            .expect("kill tmux pane");
+
+        modules::tmux::new_window(
+            &pool,
+            &server_id,
+            &created.id,
+            Some("e2e-window"),
+            Some("/opt"),
+        )
+        .await
+        .expect("new tmux window");
+        let tmux_window = modules::tmux::overview(&pool, &server_id)
+            .await
+            .expect("tmux overview after new window");
+        let window_id = tmux_window
+            .sessions
+            .iter()
+            .find(|session| session.id == created.id)
+            .and_then(|session| session.windows.iter().find(|w| w.name == "e2e-window"))
+            .expect("created tmux window")
+            .id
+            .clone();
+        modules::tmux::rename_window(&pool, &server_id, &window_id, "renamed window")
+            .await
+            .expect("rename tmux window");
+        modules::tmux::select_window(&pool, &server_id, &window_id)
+            .await
+            .expect("select tmux window");
+        modules::tmux::kill_window(&pool, &server_id, &window_id)
+            .await
+            .expect("kill tmux window");
 
         let attach_cmd = modules::tmux::attach_command(&created.id).unwrap();
         let attach_out = pool

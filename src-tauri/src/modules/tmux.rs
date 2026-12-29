@@ -355,7 +355,7 @@ pub async fn capture_pane(
     let target = validate_pane_id(pane_id)?;
     let count = lines.clamp(20, 2000);
     let cmd = format!(
-        "tmux capture-pane -p -t {} -S -{}",
+        "tmux capture-pane -p -e -t {} -S -{}",
         shell_quote(target),
         count
     );
@@ -393,19 +393,157 @@ pub async fn send_keys(
     }
 
     let quoted_target = shell_quote(target);
-    if !text.is_empty() {
-        let cmd = format!(
-            "tmux send-keys -t {} -l -- {}",
-            quoted_target,
-            shell_quote(text)
-        );
-        run_action(pool, server_id, &cmd, "tmux send-keys").await?;
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let body = normalized.strip_suffix('\n').unwrap_or(&normalized);
+    if body.is_empty() {
+        if enter {
+            let cmd = format!("tmux send-keys -t {} Enter", quoted_target);
+            run_action(pool, server_id, &cmd, "tmux send-keys").await?;
+        }
+        return Ok(format!("Sent input to {target}."));
     }
-    if enter {
-        let cmd = format!("tmux send-keys -t {} Enter", quoted_target);
-        run_action(pool, server_id, &cmd, "tmux send-keys").await?;
+
+    let lines: Vec<&str> = body.split('\n').collect();
+    let last_index = lines.len().saturating_sub(1);
+    for (index, line) in lines.into_iter().enumerate() {
+        if !line.is_empty() {
+            let cmd = format!(
+                "tmux send-keys -t {} -l -- {}",
+                quoted_target,
+                shell_quote(line)
+            );
+            run_action(pool, server_id, &cmd, "tmux send-keys").await?;
+        }
+        if index < last_index || enter {
+            let cmd = format!("tmux send-keys -t {} Enter", quoted_target);
+            run_action(pool, server_id, &cmd, "tmux send-keys").await?;
+        }
     }
     Ok(format!("Sent input to {target}."))
+}
+
+pub async fn new_window(
+    pool: &SshPool,
+    server_id: &str,
+    session_id: &str,
+    name: Option<&str>,
+    start_dir: Option<&str>,
+) -> AppResult<String> {
+    let target = validate_session_id(session_id)?;
+    let mut cmd = format!("tmux new-window -t {}", shell_quote(target));
+    let safe_name = match name.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => Some(validate_window_name(value)?),
+        None => None,
+    };
+    if let Some(window_name) = safe_name {
+        cmd.push_str(&format!(" -n {}", shell_quote(window_name)));
+    }
+    if let Some(dir) = start_dir.map(str::trim).filter(|value| !value.is_empty()) {
+        let safe_dir = validate_safe_path(dir)?;
+        cmd.push_str(&format!(" -c {}", shell_quote(safe_dir)));
+    }
+    run_action(pool, server_id, &cmd, "tmux new-window").await?;
+    Ok(match safe_name {
+        Some(window_name) => format!("Created tmux window '{window_name}'."),
+        None => "Created tmux window.".to_string(),
+    })
+}
+
+pub async fn rename_window(
+    pool: &SshPool,
+    server_id: &str,
+    window_id: &str,
+    name: &str,
+) -> AppResult<String> {
+    let target = validate_window_id(window_id)?;
+    let safe_name = validate_window_name(name)?;
+    let cmd = format!(
+        "tmux rename-window -t {} {}",
+        shell_quote(target),
+        shell_quote(safe_name)
+    );
+    run_action(pool, server_id, &cmd, "tmux rename-window").await?;
+    Ok(format!("Renamed tmux window to '{safe_name}'."))
+}
+
+pub async fn kill_window(pool: &SshPool, server_id: &str, window_id: &str) -> AppResult<String> {
+    let target = validate_window_id(window_id)?;
+    let cmd = format!("tmux kill-window -t {}", shell_quote(target));
+    run_action(pool, server_id, &cmd, "tmux kill-window").await?;
+    Ok(format!("Killed tmux window {target}."))
+}
+
+pub async fn split_pane(
+    pool: &SshPool,
+    server_id: &str,
+    pane_id: &str,
+    direction: &str,
+) -> AppResult<String> {
+    let target = validate_pane_id(pane_id)?;
+    let flag = match direction {
+        "horizontal" => "-h",
+        "vertical" => "-v",
+        other => {
+            return Err(AppError::InvalidInput(format!(
+                "Unsupported split direction: {other}"
+            )))
+        }
+    };
+    let cmd = format!("tmux split-window {flag} -t {}", shell_quote(target));
+    run_action(pool, server_id, &cmd, "tmux split-window").await?;
+    Ok(format!("Split tmux pane {target}."))
+}
+
+pub async fn kill_pane(pool: &SshPool, server_id: &str, pane_id: &str) -> AppResult<String> {
+    let target = validate_pane_id(pane_id)?;
+    let cmd = format!("tmux kill-pane -t {}", shell_quote(target));
+    run_action(pool, server_id, &cmd, "tmux kill-pane").await?;
+    Ok(format!("Killed tmux pane {target}."))
+}
+
+pub async fn select_window(pool: &SshPool, server_id: &str, window_id: &str) -> AppResult<String> {
+    let target = validate_window_id(window_id)?;
+    let cmd = format!("tmux select-window -t {}", shell_quote(target));
+    run_action(pool, server_id, &cmd, "tmux select-window").await?;
+    Ok(format!("Selected tmux window {target}."))
+}
+
+pub async fn select_pane(pool: &SshPool, server_id: &str, pane_id: &str) -> AppResult<String> {
+    let target = validate_pane_id(pane_id)?;
+    let cmd = format!("tmux select-pane -t {}", shell_quote(target));
+    run_action(pool, server_id, &cmd, "tmux select-pane").await?;
+    Ok(format!("Selected tmux pane {target}."))
+}
+
+pub async fn send_key(
+    pool: &SshPool,
+    server_id: &str,
+    pane_id: &str,
+    key: &str,
+) -> AppResult<String> {
+    let target = validate_pane_id(pane_id)?;
+    let tmux_key = tmux_key_name(key)?;
+    let cmd = format!("tmux send-keys -t {} {}", shell_quote(target), tmux_key);
+    run_action(pool, server_id, &cmd, "tmux send-keys").await?;
+    Ok(format!("Sent {tmux_key} to {target}."))
+}
+
+fn tmux_key_name(key: &str) -> AppResult<&'static str> {
+    match key {
+        "escape" => Ok("Escape"),
+        "enter" => Ok("Enter"),
+        "tab" => Ok("Tab"),
+        "backspace" => Ok("BSpace"),
+        "ctrl_c" => Ok("C-c"),
+        "ctrl_d" => Ok("C-d"),
+        "up" => Ok("Up"),
+        "down" => Ok("Down"),
+        "left" => Ok("Left"),
+        "right" => Ok("Right"),
+        other => Err(AppError::InvalidInput(format!(
+            "Unsupported tmux key: {other}"
+        ))),
+    }
 }
 
 /// Builds the shell command used by an interactive terminal tab to attach to a
@@ -461,8 +599,22 @@ pub fn validate_session_id(value: &str) -> AppResult<&str> {
     validate_prefixed_id(value, '$', "session")
 }
 
+pub fn validate_window_id(value: &str) -> AppResult<&str> {
+    validate_prefixed_id(value, '@', "window")
+}
+
 pub fn validate_pane_id(value: &str) -> AppResult<&str> {
     validate_prefixed_id(value, '%', "pane")
+}
+
+pub fn validate_window_name(name: &str) -> AppResult<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 64 || trimmed.chars().any(char::is_control) {
+        return Err(AppError::InvalidInput(
+            "Tmux window name must be 1-64 printable characters.".into(),
+        ));
+    }
+    Ok(trimmed)
 }
 
 pub fn validate_session_name(name: &str) -> AppResult<&str> {
@@ -610,5 +762,25 @@ error connecting to /tmp/tmux-0/default (Permission denied)\n\
     fn builds_quoted_attach_command() {
         assert_eq!(attach_command("$4").unwrap(), "tmux attach-session -t '$4'");
         assert!(attach_command("$4; cat /etc/passwd").is_err());
+    }
+
+    #[test]
+    fn validates_window_ids_and_names() {
+        assert_eq!(validate_window_id("@12").unwrap(), "@12");
+        assert!(validate_window_id("$0").is_err());
+        assert!(validate_window_id("@1\nkill").is_err());
+        assert_eq!(validate_window_name(" logs ").unwrap(), "logs");
+        assert_eq!(validate_window_name("dev server").unwrap(), "dev server");
+        assert!(validate_window_name("").is_err());
+        assert!(validate_window_name("bad\nname").is_err());
+        assert!(validate_window_name(&"w".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn whitelists_special_keys() {
+        assert_eq!(tmux_key_name("ctrl_c").unwrap(), "C-c");
+        assert_eq!(tmux_key_name("escape").unwrap(), "Escape");
+        assert_eq!(tmux_key_name("up").unwrap(), "Up");
+        assert!(tmux_key_name("F12; rm -rf /").is_err());
     }
 }
