@@ -436,6 +436,16 @@ export const TmuxView: React.FC = () => {
         </div>
       )}
 
+      {overview?.error && (
+        <div className="mx-5 mt-4 rounded-lg border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning">
+          <span className="font-medium">
+            {translate(lang, "tmux.errorBanner")}
+          </span>
+          {": "}
+          <span className="font-mono-code break-words">{overview.error}</span>
+        </div>
+      )}
+
       {loading && !overview ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted">
           <Loader2 className="size-4 animate-spin text-primary" />

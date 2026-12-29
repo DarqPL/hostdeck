@@ -1654,9 +1654,10 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "tmux.sessions": { vi: "Phiên", en: "Sessions" },
   "tmux.noSessions": { vi: "Chưa có phiên tmux nào.", en: "No tmux sessions yet." },
   "tmux.noSessionsHint": {
-    vi: "Tạo một phiên để bắt đầu.",
-    en: "Create a session to get started.",
+    vi: "Phiên phải thuộc người dùng SSH này và dùng socket tmux mặc định. Tạo một phiên để bắt đầu.",
+    en: "Sessions must belong to this SSH user and use the default tmux socket. Create a session to get started.",
   },
+  "tmux.errorBanner": { vi: "Lỗi tmux", en: "Tmux error" },
   "tmux.ownerHint": {
     vi: "Phiên tmux thuộc người dùng SSH {username}.",
     en: "Sessions belong to the SSH user {username}.",

@@ -269,6 +269,7 @@ export interface TmuxSession {
 export interface TmuxOverview {
   installed: boolean;
   version: string | null;
+  error: string | null;
   sessions: TmuxSession[];
 }
 

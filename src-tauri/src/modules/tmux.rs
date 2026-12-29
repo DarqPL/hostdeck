@@ -17,6 +17,7 @@ const PANES_MARKER: &str = "__HOSTDECK_TMUX_PANES__";
 /// One remote command gathers version, sessions, windows, and panes so a
 /// refresh costs a single SSH exec round-trip.
 const OVERVIEW_COMMAND: &str = concat!(
+    "export PATH=\"$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:$HOME/.local/bin:$HOME/bin\"\n",
     "if ! command -v tmux >/dev/null 2>&1; then\n",
     "  echo __HOSTDECK_TMUX_MISSING__\n",
     "  exit 0\n",
@@ -24,7 +25,7 @@ const OVERVIEW_COMMAND: &str = concat!(
     "echo __HOSTDECK_TMUX_VERSION__\n",
     "tmux -V\n",
     "echo __HOSTDECK_TMUX_SESSIONS__\n",
-    "tmux list-sessions -F '#{session_id}\u{1f}#{session_name}\u{1f}#{session_attached}\u{1f}#{session_created}\u{1f}#{session_activity}' 2>/dev/null || true\n",
+    "tmux list-sessions -F '#{session_id}\u{1f}#{session_name}\u{1f}#{session_attached}\u{1f}#{session_created}\u{1f}#{session_activity}' 2>&1 || true\n",
     "echo __HOSTDECK_TMUX_WINDOWS__\n",
     "tmux list-windows -a -F '#{session_id}\u{1f}#{window_id}\u{1f}#{window_index}\u{1f}#{window_name}\u{1f}#{window_active}' 2>/dev/null || true\n",
     "echo __HOSTDECK_TMUX_PANES__\n",
@@ -73,6 +74,7 @@ pub struct TmuxSession {
 pub struct TmuxOverview {
     pub installed: bool,
     pub version: Option<String>,
+    pub error: Option<String>,
     pub sessions: Vec<TmuxSession>,
 }
 
@@ -147,10 +149,12 @@ pub fn parse_overview(raw: &str) -> TmuxOverview {
         return TmuxOverview {
             installed: false,
             version: None,
+            error: None,
             sessions: Vec::new(),
         };
     }
 
+    let error = collect_tmux_error(&sessions_raw);
     let mut sessions = parse_sessions(&sessions_raw);
 
     let mut windows_by_session: HashMap<String, Vec<TmuxWindow>> = HashMap::new();
@@ -177,7 +181,39 @@ pub fn parse_overview(raw: &str) -> TmuxOverview {
     TmuxOverview {
         installed: true,
         version,
+        error,
         sessions,
+    }
+}
+
+/// tmux `list-sessions` reports a missing server on stderr, which is a normal
+/// empty state. Any other diagnostics are surfaced so an empty session list is
+/// not mistaken for "no sessions".
+fn collect_tmux_error(raw: &str) -> Option<String> {
+    let mut messages: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        if line.split(FIELD_SEP).count() == 5 {
+            continue;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        let benign = lower.contains("no server running")
+            || lower.contains("no sessions")
+            || lower.contains("failed to connect to server")
+            || (lower.contains("error connecting to")
+                && (lower.contains("no such file or directory")
+                    || lower.contains("connection refused")));
+        if !benign {
+            messages.push(trimmed.to_string());
+        }
+    }
+    if messages.is_empty() {
+        None
+    } else {
+        Some(messages.join("\n"))
     }
 }
 
@@ -473,6 +509,7 @@ $1{SEP}@2{SEP}0{SEP}shell{SEP}1\n\
         let ov = parse_overview(&overview_raw());
         assert!(ov.installed);
         assert_eq!(ov.version.as_deref(), Some("tmux 3.4"));
+        assert!(ov.error.is_none());
         assert_eq!(ov.sessions.len(), 2);
 
         let web = &ov.sessions[0];
@@ -521,6 +558,29 @@ $missing{SEP}@9{SEP}0{SEP}orphan{SEP}1\n\
         assert_eq!(ov.sessions.len(), 1);
         assert_eq!(ov.sessions[0].attached, 0);
         assert!(ov.sessions[0].windows.is_empty());
+    }
+
+    #[test]
+    fn reports_real_tmux_errors_but_hides_normal_empty_state() {
+        let empty = format!(
+            "{VERSION_MARKER}\ntmux 3.4\n{SESSIONS_MARKER}\n\
+no server running on /tmp/tmux-0/default\n\
+{WINDOWS_MARKER}\n{PANES_MARKER}\n"
+        );
+        let ov = parse_overview(&empty);
+        assert!(ov.installed);
+        assert!(ov.error.is_none());
+        assert!(ov.sessions.is_empty());
+
+        let failed = format!(
+            "{VERSION_MARKER}\ntmux 3.4\n{SESSIONS_MARKER}\n\
+error connecting to /tmp/tmux-0/default (Permission denied)\n\
+{WINDOWS_MARKER}\n{PANES_MARKER}\n"
+        );
+        let ov = parse_overview(&failed);
+        assert!(ov.installed);
+        assert!(ov.error.as_deref().unwrap().contains("Permission denied"));
+        assert!(ov.sessions.is_empty());
     }
 
     #[test]
