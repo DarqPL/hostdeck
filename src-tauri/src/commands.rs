@@ -5,6 +5,8 @@ use russh::keys::{decode_secret_key, HashAlg, PrivateKey};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::{AppError, AppResult};
+use crate::modules::updates::{self, Activity, Updates};
+
 use crate::models::{
     AuditLogRecord, ConfigBackupRecord, ConnectionTestResult, DemoVpsStatus, ExecCommandOutput,
     MetricHistoryPoint, ServerMetrics, ServerRecord, SftpEntry, SnippetRecord, SshKeyRecord,
@@ -45,6 +47,40 @@ use crate::ssh::sftp;
 use crate::ssh::tunnel::{CreateTunnelInput, SshTunnelInfo};
 use crate::vault::{create_verifier, derive_master_key, generate_salt, verify_key};
 use crate::AppState;
+
+// --- App updates ---
+
+#[tauri::command]
+pub fn can_install_update(app: AppHandle) -> bool {
+    updates::enabled(&app)
+}
+
+#[tauri::command]
+pub async fn download_update(
+    app: AppHandle,
+    updates: State<'_, Updates>,
+    version: String,
+    progress: tauri::ipc::Channel<u64>,
+) -> Result<(), String> {
+    updates.download(app, version, progress).await
+}
+
+#[tauri::command]
+pub async fn update_activity(
+    state: State<'_, AppState>,
+    updates: State<'_, Updates>,
+) -> AppResult<Activity> {
+    Ok(updates.activity(&state).await)
+}
+
+#[tauri::command]
+pub async fn install_update(
+    state: State<'_, AppState>,
+    updates: State<'_, Updates>,
+    confirmed: Activity,
+) -> Result<bool, String> {
+    updates.install(&state, confirmed).await
+}
 
 // --- Vault Commands ---
 
@@ -534,12 +570,14 @@ pub async fn sftp_read_file_base64(
 
 #[tauri::command]
 pub async fn sftp_upload_path(
+    updates: State<'_, Updates>,
     state: State<'_, AppState>,
     server_id: String,
     local_path: String,
     remote_dir: String,
 ) -> AppResult<sftp::UploadPathResult> {
     let _ = state.vault.get_key()?;
+    let _transfer = updates.track_transfer();
     let res = sftp::upload_path(&state.ssh_pool, &server_id, &local_path, &remote_dir).await?;
     state.db.log_audit(
         Some(&server_id),
@@ -656,12 +694,14 @@ pub async fn sftp_chmod(
 
 #[tauri::command]
 pub async fn sftp_upload_file(
+    updates: State<'_, Updates>,
     state: State<'_, AppState>,
     server_id: String,
     local_path: String,
     remote_path: String,
 ) -> AppResult<u64> {
     let _ = state.vault.get_key()?;
+    let _transfer = updates.track_transfer();
     let bytes = sftp::upload_file(&state.ssh_pool, &server_id, &local_path, &remote_path).await?;
     state.db.log_audit(
         Some(&server_id),
@@ -675,12 +715,14 @@ pub async fn sftp_upload_file(
 
 #[tauri::command]
 pub async fn sftp_download_file(
+    updates: State<'_, Updates>,
     state: State<'_, AppState>,
     server_id: String,
     remote_path: String,
     local_path: String,
 ) -> AppResult<u64> {
     let _ = state.vault.get_key()?;
+    let _transfer = updates.track_transfer();
     let bytes = sftp::download_file(&state.ssh_pool, &server_id, &remote_path, &local_path).await?;
     state.db.log_audit(
         Some(&server_id),

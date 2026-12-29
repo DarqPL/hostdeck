@@ -38,7 +38,11 @@ pub struct AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(modules::updates::Updates::default())
         .setup(|app| {
+            if modules::updates::enabled(app.handle()) {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -125,6 +129,10 @@ pub fn run() {
             commands::vault_unlock,
             commands::vault_lock,
             commands::list_servers,
+            commands::can_install_update,
+            commands::download_update,
+            commands::update_activity,
+            commands::install_update,
             commands::upsert_server,
             commands::delete_server,
             commands::test_connection,
@@ -378,6 +386,17 @@ mod integration_tests {
             |id| notified.lock().unwrap().push(id.to_string()),
         ).await;
         assert_eq!(notified.into_inner().unwrap(), vec![server_id.clone()]);
+
+        let updates = modules::updates::Updates::default();
+        let terminals = TerminalManager::default();
+        let tunnels = TunnelManager::default();
+        let before = updates.snapshot(&pool, &terminals, &tunnels).await;
+        assert_eq!(before.servers, 1);
+        let transfer = updates.track_transfer();
+        let during = updates.snapshot(&pool, &terminals, &tunnels).await;
+        assert!(before != during);
+        drop(transfer);
+        assert!(before == updates.snapshot(&pool, &terminals, &tunnels).await);
 
         // 5. Collect live metrics via batched SSH command
         let monitor = MonitorCache::default();

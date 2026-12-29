@@ -22,6 +22,10 @@ pub struct TerminalManager {
 }
 
 impl TerminalManager {
+    pub async fn active_count(&self) -> usize {
+        self.sessions.lock().await.len()
+    }
+
     pub async fn open_session(
         &self,
         app: AppHandle,

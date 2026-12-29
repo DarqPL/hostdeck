@@ -1,10 +1,16 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { api } from "../lib/api";
 import { installedVersion, latestUpdate, releaseRepository } from "../lib/appUpdates";
 
 export const checkInterval = 24 * 60 * 60 * 1000;
 
 interface UpdateState {
+  downloading: boolean;
+  progress: number | null;
+  ready: string | null;
+  downloadFailed: boolean;
+  download: () => Promise<void>;
   lastAttempt: number;
   available: string | null;
   skipped: string | null;
@@ -16,6 +22,23 @@ interface UpdateState {
 }
 
 export const useUpdateStore = create<UpdateState>()(persist((set, get) => ({
+  downloading: false,
+  progress: null,
+  ready: null,
+  downloadFailed: false,
+  download: async () => {
+    const { available, checking, downloading } = get();
+    if (!available || checking || downloading) return;
+    set({ downloading: true, progress: null, downloadFailed: false, ready: null });
+    try {
+      await api.downloadUpdate(available, (progress) => set({ progress }));
+      set({ ready: available });
+    } catch {
+      set({ downloadFailed: true });
+    } finally {
+      set({ downloading: false });
+    }
+  },
   lastAttempt: 0,
   available: null,
   skipped: null,
@@ -29,7 +52,7 @@ export const useUpdateStore = create<UpdateState>()(persist((set, get) => ({
     set({ checking: true, manualError: false, lastAttempt: Date.now() });
     try {
       const available = await latestUpdate();
-      set({ available, hasResult: true });
+      set({ available, hasResult: true, downloadFailed: false });
     } catch {
       set({ manualError: manual, hasResult: false });
     } finally {

@@ -2,6 +2,37 @@ export type Lang = "vi" | "en";
 
 const DICT: Record<string, { vi: string; en: string }> = {
   "updates.title": { vi: "Cập nhật ứng dụng", en: "App updates" },
+  "updates.download": { vi: "Tải bản cập nhật", en: "Download update" },
+  "updates.downloading": { vi: "Đang tải và xác minh…", en: "Downloading and verifying…" },
+  "updates.downloadFailed": {
+    vi: "Không thể tải hoặc xác minh bản cập nhật. Hãy kiểm tra phiên bản mới và thử lại.",
+    en: "Couldn’t download or verify the update. Check for updates and try again.",
+  },
+  "updates.review": { vi: "Xem lại trước khi cài đặt", en: "Review and install" },
+  "updates.confirm": { vi: "Cài đặt và khởi động lại Hostdeck?", en: "Install and restart Hostdeck?" },
+  "updates.counts": {
+    vi: "Máy chủ đang kết nối: {servers} · Phiên terminal: {terminals} · Đường hầm SSH: {tunnels} · Tệp đang truyền: {transfers}",
+    en: "Connected servers: {servers} · Terminals: {terminals} · SSH tunnels: {tunnels} · File transfers: {transfers}",
+  },
+  "updates.consequences": {
+    vi: "Hostdeck sẽ đóng ngay, ngắt tất cả kết nối SSH và đóng các đường hầm. Lệnh đang chạy có thể dừng. Tệp đang truyền có thể bị ghi dở và thay đổi chưa lưu sẽ mất.",
+    en: "Hostdeck will close immediately, disconnect all SSH sessions and stop all tunnels. Running commands may stop. Interrupted transfers can leave incomplete files, and unsaved edits will be lost.",
+  },
+  "updates.advice": {
+    vi: "Chọn “Để sau” để lưu thay đổi và chờ các lệnh, tác vụ truyền tệp hoàn tất. Khi có thể ngắt kết nối an toàn, hãy quay lại Cài đặt để cài bản cập nhật.",
+    en: "Choose “Later” to save your work and let commands and transfers finish. Return to Settings when it’s safe to disconnect.",
+  },
+  "updates.changed": {
+    vi: "Hoạt động đã thay đổi. Hãy kiểm tra lại trước khi tiếp tục.",
+    en: "Activity changed. Review the updated counts before continuing.",
+  },
+  "updates.later": { vi: "Để sau", en: "Later" },
+  "updates.install": { vi: "Cài đặt và khởi động lại", en: "Install and restart" },
+  "updates.disconnect": { vi: "Ngắt kết nối và cài đặt ngay", en: "Disconnect and install now" },
+  "updates.installFailed": {
+    vi: "Không thể bắt đầu cài đặt. Hãy thử lại hoặc xem bản phát hành.",
+    en: "Couldn’t start installation. Try again or open the release page.",
+  },
   "updates.installed": {
     vi: "Phiên bản đã cài: {version}",
     en: "Installed version: {version}",

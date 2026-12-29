@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   AddUfwRuleInput,
   AgentStatus,
@@ -64,7 +64,17 @@ import type {
   VaultStatus,
 } from "./types";
 
+export type UpdateActivity = Record<"servers" | "terminals" | "tunnels" | "transfers", number>;
+
 export const api = {
+  canInstallUpdate: () => invoke<boolean>("can_install_update"),
+  downloadUpdate: (version: string, onProgress: (percent: number) => void) => {
+    const progress = new Channel<number>();
+    progress.onmessage = onProgress;
+    return invoke<void>("download_update", { version: version.replace(/^v/, ""), progress });
+  },
+  updateActivity: () => invoke<UpdateActivity>("update_activity"),
+  installUpdate: (confirmed: UpdateActivity) => invoke<boolean>("install_update", { confirmed }),
   // Vault
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   vaultSetup: (masterPassword: string) =>
