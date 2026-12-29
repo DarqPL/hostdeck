@@ -34,6 +34,7 @@
 
 ### SFTP 2 khung, Sửa tệp trực tiếp & Time Machine
 - Duyệt song song thư mục máy Windows và VPS, kéo thả file hoặc cả thư mục từ Explorer để tải lên, tải xuống, đổi quyền `chmod`, bật/tắt file ẩn.
+- Dung lượng thư mục được tính nền cho cả hai khung máy tính và VPS, giúp dễ dàng phát hiện thư mục chiếm nhiều ổ đĩa.
 - Bấm thẳng vào file cấu hình để sửa trực tiếp ngay trong app.
 - Tự động chụp snapshot bản cũ trước mỗi lần lưu để xem diff và khôi phục 1 bấm khi sửa lỗi.
 
@@ -190,7 +191,7 @@ npm install
 # 2. Chạy chế độ dev
 npm run tauri:dev
 
-# 3. Chạy kiểm thử Rust (31 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
+# 3. Chạy kiểm thử Rust (32 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 

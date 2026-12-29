@@ -150,6 +150,7 @@ pub fn run() {
             commands::terminal_resize,
             commands::terminal_close,
             commands::sftp_list_dir,
+            commands::sftp_dir_sizes,
             commands::sftp_read_file,
             commands::sftp_read_file_base64,
             commands::sftp_write_file,
@@ -301,6 +302,7 @@ pub fn run() {
             commands::vault_import_backup,
             commands::local_list_drives,
             commands::local_list_dir,
+            commands::local_dir_sizes,
             commands::local_read_file,
             commands::local_write_file,
             commands::local_read_file_base64,
@@ -435,6 +437,17 @@ mod integration_tests {
             .await
             .expect("sftp list /etc/nginx");
         assert!(entries.iter().any(|e| e.name == "nginx.conf"));
+
+        let dir_sizes = sftp::remote_dir_sizes(
+            &pool,
+            &server_id,
+            &["/etc".to_string(), "relative-path".to_string(), "/missing".to_string()],
+        )
+        .await
+        .expect("sftp directory sizes");
+        assert!(dir_sizes[0].size.unwrap_or(0) > 0);
+        assert!(dir_sizes[1].size.is_none());
+        assert!(dir_sizes[2].size.is_none());
 
         let filename = format!("Hostdeck hồ sơ {}.txt", uuid::Uuid::new_v4());
         let source = std::env::temp_dir().join(&filename);

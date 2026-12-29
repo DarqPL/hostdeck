@@ -83,6 +83,30 @@ function getImageMime(name: string): string {
   return `image/${ext || "png"}`;
 }
 
+const MAX_FOLDER_SIZE_PATHS = 300;
+
+function sizesToMap(entries: { path: string; size: number | null }[]): Record<string, number | null> {
+  return Object.fromEntries(entries.map((entry) => [entry.path, entry.size]));
+}
+
+const FolderSize: React.FC<{
+  path: string;
+  sizes: Record<string, number | null>;
+  loading: boolean;
+}> = ({ path, sizes, loading }) => {
+  if (path in sizes) {
+    const size = sizes[path];
+    if (size === null) return <>-</>;
+    return (
+      <span title={`${size.toLocaleString()} bytes`}>{formatBytes(size)}</span>
+    );
+  }
+  if (loading) {
+    return <Loader2 className="inline size-3 animate-spin" />;
+  }
+  return <>-</>;
+};
+
 interface TransferItem {
   id: string;
   label: string;
@@ -156,6 +180,10 @@ export const FileManagerView: React.FC = () => {
   const [remoteEntries, setRemoteEntries] = useState<SftpEntry[]>([]);
   const [selectedRemote, setSelectedRemote] = useState<SftpEntry | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
+  const [localDirSizes, setLocalDirSizes] = useState<Record<string, number | null>>({});
+  const [remoteDirSizes, setRemoteDirSizes] = useState<Record<string, number | null>>({});
+  const [loadingLocalSizes, setLoadingLocalSizes] = useState(false);
+  const [loadingRemoteSizes, setLoadingRemoteSizes] = useState(false);
   const [openingPath, setOpeningPath] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(true);
   const [connecting, setConnecting] = useState(false);
@@ -188,11 +216,17 @@ export const FileManagerView: React.FC = () => {
   remotePathRef.current = remotePath;
   const serverRef = useRef(server);
   serverRef.current = server;
+  const remoteRequest = useRef(0);
+  const localSizeRequest = useRef(0);
+  const remoteSizeRequest = useRef(0);
 
   const loadLocal = useCallback(
     async (path?: string | null, showDrives = false) => {
       const request = ++localRequest.current;
+      const sizeRequest = ++localSizeRequest.current;
       setLoadingLocal(true);
+      setLocalDirSizes({});
+      setLoadingLocalSizes(false);
       try {
         if (showDrives) {
           const roots = await api.localListDrives();
@@ -204,6 +238,28 @@ export const FileManagerView: React.FC = () => {
           if (request !== localRequest.current) return;
           setLocalListing(listing);
           setDriveRoots(null);
+          const dirPaths = listing.entries
+            .filter((entry) => entry.isDir)
+            .map((entry) => entry.path)
+            .slice(0, MAX_FOLDER_SIZE_PATHS);
+          if (dirPaths.length > 0) {
+            setLoadingLocalSizes(true);
+            void api
+              .localDirSizes(dirPaths)
+              .then((sizes) => {
+                if (sizeRequest === localSizeRequest.current) {
+                  setLocalDirSizes(sizesToMap(sizes));
+                }
+              })
+              .catch(() => {
+                // Keep "-" placeholders when folder sizes cannot be read.
+              })
+              .finally(() => {
+                if (sizeRequest === localSizeRequest.current) {
+                  setLoadingLocalSizes(false);
+                }
+              });
+          }
         }
         setSelectedLocal(null);
       } catch (err) {
@@ -225,16 +281,45 @@ export const FileManagerView: React.FC = () => {
     async (path: string) => {
       const srv = serverRef.current;
       if (!srv?.connected) return;
+      const request = ++remoteRequest.current;
+      const sizeRequest = ++remoteSizeRequest.current;
       setLoadingRemote(true);
+      setRemoteDirSizes({});
+      setLoadingRemoteSizes(false);
       try {
         const items = await api.sftpListDir(srv.id, path);
+        if (request !== remoteRequest.current) return;
         setRemotePath(path);
         setRemoteEntries(items);
         setSelectedRemote(null);
+        const dirPaths = items
+          .filter((entry) => entry.isDir && !entry.isSymlink)
+          .map((entry) => entry.path)
+          .slice(0, MAX_FOLDER_SIZE_PATHS);
+        if (dirPaths.length > 0) {
+          setLoadingRemoteSizes(true);
+          void api
+            .sftpDirSizes(srv.id, dirPaths)
+            .then((sizes) => {
+              if (sizeRequest === remoteSizeRequest.current) {
+                setRemoteDirSizes(sizesToMap(sizes));
+              }
+            })
+            .catch(() => {
+              // Keep "-" placeholders when folder sizes cannot be read.
+            })
+            .finally(() => {
+              if (sizeRequest === remoteSizeRequest.current) {
+                setLoadingRemoteSizes(false);
+              }
+            });
+        }
       } catch (err) {
-        pushToast("error", extractErrorMessage(err));
+        if (request === remoteRequest.current) {
+          pushToast("error", extractErrorMessage(err));
+        }
       } finally {
-        setLoadingRemote(false);
+        if (request === remoteRequest.current) setLoadingRemote(false);
       }
     },
     [pushToast]
@@ -990,7 +1075,15 @@ export const FileManagerView: React.FC = () => {
                         </span>
                       </td>
                       <td className="whitespace-nowrap py-1.5 pr-2 text-right font-mono-code text-[11px] text-muted">
-                        {entry.isDir ? "-" : formatBytes(entry.size)}
+                        {entry.isDir ? (
+                          <FolderSize
+                            path={entry.path}
+                            sizes={localDirSizes}
+                            loading={loadingLocalSizes}
+                          />
+                        ) : (
+                          formatBytes(entry.size)
+                        )}
                       </td>
                       <td
                         className="whitespace-nowrap py-1.5 pr-3 text-right"
@@ -1163,7 +1256,19 @@ export const FileManagerView: React.FC = () => {
                         </span>
                       </td>
                       <td className="whitespace-nowrap py-1.5 pr-2 text-right font-mono-code text-[11px] text-muted">
-                        {entry.isDir ? "-" : formatBytes(entry.size)}
+                        {entry.isDir ? (
+                          entry.isSymlink ? (
+                            "-"
+                          ) : (
+                            <FolderSize
+                              path={entry.path}
+                              sizes={remoteDirSizes}
+                              loading={loadingRemoteSizes}
+                            />
+                          )
+                        ) : (
+                          formatBytes(entry.size)
+                        )}
                       </td>
                       <td className="hidden whitespace-nowrap py-1.5 pr-2 font-mono-code text-[11px] text-muted xl:table-cell">
                         {entry.permissions || "-"}
