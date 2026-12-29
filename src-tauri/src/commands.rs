@@ -577,9 +577,8 @@ pub async fn sftp_upload_path(
     remote_dir: String,
 ) -> AppResult<sftp::UploadPathResult> {
     let _ = state.vault.get_key()?;
-    state.db.require_file_editing()?;
     let _transfer = updates.track_transfer();
-    let res = sftp::upload_path(&state.ssh_pool, &server_id, &local_path, &remote_dir).await?;
+    let res = sftp::upload_path(&state.ssh_pool, &state.db, &server_id, &local_path, &remote_dir).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.upload",
@@ -629,7 +628,7 @@ pub async fn sftp_mkdir(
     path: String,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
-    state.db.require_file_editing()?;
+    state.db.require_file_management()?;
     sftp::mkdir(&state.ssh_pool, &server_id, &path).await?;
     state
         .db
@@ -645,8 +644,7 @@ pub async fn sftp_rename(
     new_path: String,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
-    state.db.require_file_editing()?;
-    sftp::rename(&state.ssh_pool, &server_id, &old_path, &new_path).await?;
+    sftp::rename(&state.ssh_pool, &state.db, &server_id, &old_path, &new_path).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.rename",
@@ -665,7 +663,7 @@ pub async fn sftp_delete(
     is_dir: bool,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
-    state.db.require_file_editing()?;
+    state.db.require_file_management()?;
     sftp::delete_entry(&state.ssh_pool, &server_id, &path, is_dir).await?;
     state.db.log_audit(
         Some(&server_id),
@@ -706,9 +704,8 @@ pub async fn sftp_upload_file(
     remote_path: String,
 ) -> AppResult<u64> {
     let _ = state.vault.get_key()?;
-    state.db.require_file_editing()?;
     let _transfer = updates.track_transfer();
-    let bytes = sftp::upload_file(&state.ssh_pool, &server_id, &local_path, &remote_path).await?;
+    let bytes = sftp::upload_file(&state.ssh_pool, &state.db, &server_id, &local_path, &remote_path).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.upload",

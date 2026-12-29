@@ -300,6 +300,7 @@ pub fn run() {
 mod integration_tests {
     use super::*;
     use crate::models::UpsertServerInput;
+    use crate::modules::vault_ops::FileAccess;
     use crate::monitor::METRICS_BATCH_COMMAND;
     use crate::ssh::sftp;
     use crate::vault::{create_verifier, derive_master_key, generate_salt, verify_key};
@@ -424,14 +425,25 @@ mod integration_tests {
         let source = std::env::temp_dir().join(&filename);
         let destination = source.with_extension("download");
         std::fs::write(&source, b"drive transfer").unwrap();
-        sftp::upload_path(&pool, &server_id, source.to_str().unwrap(), "/tmp")
-            .await.expect("upload from local directory");
         let mut settings = db.get_app_settings().unwrap();
-        assert!(!settings.files_read_only);
-        settings.files_read_only = true;
+        assert_eq!(settings.file_access, FileAccess::Full);
+        settings.file_access = FileAccess::ReadOnly;
         db.save_app_settings(&settings).unwrap();
+        let src = source.to_str().unwrap();
         assert!(db.require_file_editing().is_err());
+        assert!(sftp::upload_path(&pool, &db, &server_id, src, "/tmp").await.is_err());
+
+        settings.file_access = FileAccess::ContentReadOnly;
+        db.save_app_settings(&settings).unwrap();
+        sftp::upload_path(&pool, &db, &server_id, src, "/tmp")
+            .await.expect("upload a new file in content read-only mode");
         let remote = format!("/tmp/{filename}");
+        std::fs::write(&source, b"do not overwrite").unwrap();
+        assert!(sftp::upload_file(&pool, &db, &server_id, src, &remote).await.is_err());
+        let original_path = remote;
+        let remote = format!("{original_path}.renamed");
+        sftp::rename(&pool, &db, &server_id, &original_path, &remote).await.unwrap();
+        assert!(sftp::rename(&pool, &db, &server_id, &remote, "/etc/nginx/nginx.conf").await.is_err());
         let local = destination.to_str().unwrap();
         sftp::download_file(&pool, &db, &server_id, &remote, local)
             .await.expect("download to local directory");
@@ -439,6 +451,7 @@ mod integration_tests {
         std::fs::write(&destination, b"keep this").unwrap();
         assert!(sftp::download_file(&pool, &db, &server_id, &remote, local).await.is_err());
         assert_eq!(std::fs::read(&destination).unwrap(), b"keep this");
+        sftp::delete_entry(&pool, &server_id, &remote, false).await.unwrap();
         std::fs::remove_file(source).unwrap();
         std::fs::remove_file(destination).unwrap();
 
@@ -455,7 +468,7 @@ mod integration_tests {
         assert!(matches!(blocked, Err(crate::error::AppError::Localized { key: "files.readOnlyError", .. })));
         assert_eq!(sftp::read_text_file(&pool, &server_id, path).await.unwrap(), orig);
         assert!(db.list_config_backups(&server_id, Some(path)).unwrap().is_empty());
-        settings.files_read_only = false;
+        settings.file_access = FileAccess::Full;
         db.save_app_settings(&settings).unwrap();
         let write_res = sftp::write_text_file_with_backup(
             &pool,
@@ -804,7 +817,7 @@ mod integration_tests {
                 minimize_to_tray: false,
                 auto_connect_on_unlock: true,
                 run_snippets_directly: true,
-                files_read_only: false,
+                file_access: FileAccess::Full,
             })
             .expect("save app settings");
         assert!(db.get_app_settings().unwrap().run_snippets_directly);

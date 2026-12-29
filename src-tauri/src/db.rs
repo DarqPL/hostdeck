@@ -19,7 +19,7 @@ use crate::modules::backup::{BackupJob, BackupRunRecord, UpsertBackupJobInput};
 use crate::modules::mcp_client::{DecryptedMcpServer, McpServerRecord, UpsertMcpServerInput};
 use crate::modules::mcp_server::{generate_mcp_token, McpLocalConfig};
 use crate::modules::vault_ops::{
-    AppSettings, PortableAiSettings, PortableAlertChannel, PortableServer, PortableSshKey,
+    AppSettings, FileAccess, PortableAiSettings, PortableAlertChannel, PortableServer, PortableSshKey,
     PortableVaultPayload, StorageStats, VaultImportSummary,
 };
 use crate::vault::{decrypt_string, encrypt_string, sha256_hex};
@@ -266,13 +266,23 @@ impl Database {
         if !has_snippet_setting {
             conn.execute("ALTER TABLE app_settings ADD COLUMN run_snippets_directly INTEGER NOT NULL DEFAULT 0", [])?;
         }
-        let has_files_read_only: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_settings') WHERE name = 'files_read_only')",
+        let has_file_access: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_settings') WHERE name = 'file_access')",
             [],
             |row| row.get(0),
         )?;
-        if !has_files_read_only {
-            conn.execute("ALTER TABLE app_settings ADD COLUMN files_read_only INTEGER NOT NULL DEFAULT 0", [])?;
+        if !has_file_access {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute("ALTER TABLE app_settings ADD COLUMN file_access INTEGER NOT NULL DEFAULT 0", [])?;
+            let legacy: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_settings') WHERE name = 'files_read_only')",
+                [],
+                |row| row.get(0),
+            )?;
+            if legacy {
+                tx.execute("UPDATE app_settings SET file_access = 1 WHERE files_read_only != 0", [])?;
+            }
+            tx.commit()?;
         }
 
         let db = Self {
@@ -1606,7 +1616,7 @@ impl Database {
         let row: Option<AppSettings> = conn
             .query_row(
                 "SELECT auto_lock_mins, default_monitor_interval_secs, terminal_font_size,
-                        default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, files_read_only
+                        default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access
                  FROM app_settings WHERE id = 1",
                 [],
                 |r| {
@@ -1619,7 +1629,11 @@ impl Database {
                         minimize_to_tray: r.get::<_, i64>(5).unwrap_or(0) != 0,
                         auto_connect_on_unlock: r.get(6)?,
                         run_snippets_directly: r.get(7)?,
-                        files_read_only: r.get(8)?,
+                        file_access: match r.get::<_, i64>(8)? {
+                            0 => FileAccess::Full,
+                            2 => FileAccess::ContentReadOnly,
+                            _ => FileAccess::ReadOnly,
+                        },
                     })
                 },
             )
@@ -1627,8 +1641,19 @@ impl Database {
         Ok(row.unwrap_or_default())
     }
 
+    pub fn require_file_management(&self) -> AppResult<FileAccess> {
+        let access = self.get_app_settings()?.file_access;
+        if access == FileAccess::ReadOnly {
+            return Err(AppError::Localized {
+                key: "files.managementError",
+                values: serde_json::json!({}),
+            });
+        }
+        Ok(access)
+    }
+
     pub fn require_file_editing(&self) -> AppResult<()> {
-        if self.get_app_settings()?.files_read_only {
+        if self.get_app_settings()?.file_access != FileAccess::Full {
             return Err(AppError::Localized {
                 key: "files.readOnlyError",
                 values: serde_json::json!({}),
@@ -1647,11 +1672,11 @@ impl Database {
             minimize_to_tray: settings.minimize_to_tray,
             auto_connect_on_unlock: settings.auto_connect_on_unlock,
             run_snippets_directly: settings.run_snippets_directly,
-            files_read_only: settings.files_read_only,
+            file_access: settings.file_access,
         };
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.execute(
-            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, files_read_only)
+            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access)
              VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 auto_lock_mins = excluded.auto_lock_mins,
@@ -1662,7 +1687,7 @@ impl Database {
                 minimize_to_tray = excluded.minimize_to_tray,
                 auto_connect_on_unlock = excluded.auto_connect_on_unlock,
                 run_snippets_directly = excluded.run_snippets_directly,
-                files_read_only = excluded.files_read_only",
+                file_access = excluded.file_access",
             params![
                 clamped.auto_lock_mins,
                 clamped.default_monitor_interval_secs,
@@ -1672,7 +1697,7 @@ impl Database {
                 clamped.minimize_to_tray,
                 clamped.auto_connect_on_unlock,
                 clamped.run_snippets_directly,
-                clamped.files_read_only
+                clamped.file_access as i64
             ],
         )?;
         Ok(clamped)
@@ -2573,6 +2598,37 @@ impl Database {
             ],
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod file_access_tests {
+    use super::*;
+
+    #[test]
+    fn migrates_read_only_once_and_preserves_later_changes() {
+        let path = std::env::temp_dir().join(format!("hostdeck-settings-{}.db", Uuid::new_v4()));
+        {
+            let db = Database::open(&path).unwrap();
+            db.save_app_settings(&AppSettings::default()).unwrap();
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch(
+                "ALTER TABLE app_settings DROP COLUMN file_access;
+                 ALTER TABLE app_settings ADD COLUMN files_read_only INTEGER NOT NULL DEFAULT 1;",
+            ).unwrap();
+        }
+        {
+            let db = Database::open(&path).unwrap();
+            let mut settings = db.get_app_settings().unwrap();
+            assert_eq!(settings.file_access, FileAccess::ReadOnly);
+            settings.file_access = FileAccess::ContentReadOnly;
+            db.save_app_settings(&settings).unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.require_file_management().unwrap(), FileAccess::ContentReadOnly);
+        assert!(db.require_file_editing().is_err());
+        drop(db);
+        std::fs::remove_file(path).unwrap();
     }
 }
 

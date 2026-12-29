@@ -131,7 +131,7 @@ interface InternalDragState {
 
 export const FileManagerView: React.FC = () => {
   const {
-    appSettings: { filesReadOnly: readOnly },
+    appSettings: { fileAccess },
     servers,
     selectedServerId,
     setHostKeyPrompt,
@@ -140,6 +140,8 @@ export const FileManagerView: React.FC = () => {
     pushToast,
   } = useAppStore();
   const { t, lang } = useT();
+  const readOnly = fileAccess !== "full";
+  const managementBlocked = fileAccess === "readOnly";
   const server = servers.find((s) => s.id === selectedServerId) ?? null;
 
   // Local pane state
@@ -252,7 +254,7 @@ export const FileManagerView: React.FC = () => {
   const uploadLocalPaths = useCallback(
     async (paths: string[]) => {
       const srv = serverRef.current;
-      if (readOnly || !srv?.connected || paths.length === 0) return;
+      if (managementBlocked || !srv?.connected || paths.length === 0) return;
       const destDir = remotePathRef.current;
       setQueueOpen(true);
 
@@ -307,7 +309,7 @@ export const FileManagerView: React.FC = () => {
         );
       }
     },
-    [loadRemote, pushToast, lang, readOnly, t]
+    [loadRemote, pushToast, lang, managementBlocked, t]
   );
 
   // Download a remote file either via Windows Save dialog or directly into a local dir
@@ -365,7 +367,7 @@ export const FileManagerView: React.FC = () => {
 
   // Native Tauri v2 OS Drag-and-Drop (drag files/folders directly from Windows Explorer!)
   useEffect(() => {
-    if (readOnly || !isTauriRuntime() || !server?.connected) return;
+    if (managementBlocked || !isTauriRuntime() || !server?.connected) return;
     let active = true;
     let unlisten: (() => void) | undefined;
 
@@ -399,7 +401,7 @@ export const FileManagerView: React.FC = () => {
       setOsDragOver(false);
       if (unlisten) unlisten();
     };
-  }, [server?.id, server?.connected, uploadLocalPaths, readOnly]);
+  }, [server?.id, server?.connected, uploadLocalPaths, managementBlocked]);
 
   // Internal pointer drag-and-drop between Local pane <-> Remote pane
   useEffect(() => {
@@ -666,7 +668,7 @@ export const FileManagerView: React.FC = () => {
 
   // Safe Delete using blocking React ConfirmModal (NEVER window.confirm!)
   const handleDeleteEntry = async (entry: SftpEntry) => {
-    if (readOnly || !server) return;
+    if (managementBlocked || !server) return;
     const ok = await askConfirm({
       title:
         translate(lang, entry.isDir ? "files.deleteFolder" : "files.deleteFile", { name: entry.name }),
@@ -690,7 +692,8 @@ export const FileManagerView: React.FC = () => {
   // Safe Input Modal submit (mkdir / mkfile / rename - NEVER window.prompt!)
   const handleInputDialogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly || !server || !inputDialog || !inputDialog.value.trim()) return;
+    if (managementBlocked || !server || !inputDialog || !inputDialog.value.trim()) return;
+    if (readOnly && inputDialog.mode === "mkfile") return;
     const val = inputDialog.value.trim();
     const baseRemote = remotePath === "/" ? "" : remotePath.replace(/\/$/, "");
 
@@ -755,7 +758,7 @@ export const FileManagerView: React.FC = () => {
   const remoteSegments = remotePath.split("/").filter(Boolean);
   const readOnlyBadge = readOnly && (
     <span className="shrink-0 rounded bg-warning-bg px-2 py-1 text-xs font-medium text-warning" title={t("files.readOnlyError")}>
-      {t("files.readOnly")}
+      {t(managementBlocked ? "files.everythingReadOnly" : "files.contentReadOnly")}
     </span>
   );
   const activeCount = transfers.filter((tr) => tr.status === "active").length;
@@ -768,7 +771,7 @@ export const FileManagerView: React.FC = () => {
           {readOnlyBadge}
           <button
             type="button"
-            disabled={readOnly}
+            disabled={managementBlocked}
             onClick={() => void handlePickFilesUpload()}
             className="disabled:opacity-40 disabled:cursor-not-allowed np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
           >
@@ -778,7 +781,7 @@ export const FileManagerView: React.FC = () => {
 
           <button
             type="button"
-            disabled={readOnly}
+            disabled={managementBlocked}
             onClick={() => void handlePickFolderUpload()}
             className="disabled:opacity-40 disabled:cursor-not-allowed np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
           >
@@ -798,7 +801,7 @@ export const FileManagerView: React.FC = () => {
 
           <button
             type="button"
-            disabled={readOnly}
+            disabled={managementBlocked}
             onClick={() =>
               setInputDialog({
                 mode: "mkdir",
@@ -865,7 +868,7 @@ export const FileManagerView: React.FC = () => {
             </button>
             <button
               type="button"
-              disabled={readOnly}
+              disabled={managementBlocked}
               onClick={() =>
                 setInputDialog({
                   mode: "rename",
@@ -882,7 +885,7 @@ export const FileManagerView: React.FC = () => {
             </button>
             <button
               type="button"
-              disabled={readOnly}
+              disabled={managementBlocked}
               onClick={() => void handleDeleteEntry(selectedRemote)}
               className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-danger-bg px-2.5 text-xs font-medium text-danger hover:bg-danger-bg-hover"
             >
@@ -960,7 +963,7 @@ export const FileManagerView: React.FC = () => {
                       onClick={() => setSelectedLocal(entry)}
                       onDoubleClick={() => void openLocalEntry(entry)}
                       onMouseDown={(e) => {
-                        if (readOnly || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+                        if (managementBlocked || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
                         setInternalDrag({
                           kind: "local",
                           name: entry.name,
@@ -1012,7 +1015,7 @@ export const FileManagerView: React.FC = () => {
                           )}
                           <button
                             type="button"
-                            disabled={readOnly}
+                            disabled={managementBlocked}
                             onClick={() => void uploadLocalPaths([entry.path])}
                             title={translate(lang, "fileManager.uploadToRemotepath", { remotePath })}
                             className="disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer rounded p-1 text-muted hover:bg-primary-light hover:text-primary"
@@ -1196,7 +1199,7 @@ export const FileManagerView: React.FC = () => {
                           )}
                           <button
                             type="button"
-                            disabled={readOnly}
+                            disabled={managementBlocked}
                             onClick={() =>
                               setInputDialog({
                                 mode: "rename",
@@ -1213,7 +1216,7 @@ export const FileManagerView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly}
+                            disabled={managementBlocked}
                             onClick={() => void handleDeleteEntry(entry)}
                             title={t("common.delete")}
                             className="disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer rounded p-1 text-muted hover:bg-danger-bg hover:text-danger"
@@ -1228,7 +1231,7 @@ export const FileManagerView: React.FC = () => {
                 {visibleRemote.length === 0 && !loadingRemote && (
                   <tr>
                     <td colSpan={4} className="py-10 text-center text-xs text-muted">
-                      {t(readOnly ? "files.empty" : "fileManager.emptyFolderDropFilesFromWindowsHereTo")}
+                      {t(managementBlocked ? "files.empty" : "fileManager.emptyFolderDropFilesFromWindowsHereTo")}
                     </td>
                   </tr>
                 )}
@@ -1263,7 +1266,7 @@ export const FileManagerView: React.FC = () => {
               ? ` · ${activeCount} ${translate(lang, "fileManager.active")}`
               : transfers.length > 0
               ? ` · ${transfers.length}`
-              : readOnly ? null : translate(lang, "fileManager.dragFilesOrFoldersFromWindowsOntoThe")}
+              : managementBlocked ? null : translate(lang, "fileManager.dragFilesOrFoldersFromWindowsOntoThe")}
           </span>
           <ChevronDown className={`size-3.5 transition ${queueOpen ? "" : "-rotate-90"}`} />
         </button>
@@ -1324,7 +1327,7 @@ export const FileManagerView: React.FC = () => {
       )}
 
       {/* Create Folder / Create File / Rename Modal (replaces window.prompt) */}
-      {!readOnly && inputDialog && (
+      {!managementBlocked && inputDialog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
           onClick={() => !inputBusy && setInputDialog(null)}

@@ -49,7 +49,7 @@ function appendIngressRule(rawYaml: string, hostname: string, service: string): 
 }
 
 export const ProxySslView: React.FC = () => {
-  const readOnly = useAppStore((state) => state.appSettings.filesReadOnly);
+  const readOnly = useAppStore((state) => state.appSettings.fileAccess !== "full");
   const { servers, selectedServerId, setHostKeyPrompt, refreshServers, pushToast } =
     useAppStore();
   const { t, lang } = useT();

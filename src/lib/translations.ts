@@ -960,18 +960,32 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "fileManager.modified": { vi: "Chưa lưu", en: "Modified" },
   "settings.files": { vi: "Tệp", en: "Files" },
   "files.readOnly": { vi: "Chỉ đọc", en: "Read-only" },
-  "files.allowEditing": { vi: "Cho phép chỉnh sửa", en: "Allow editing" },
+  "files.everythingReadOnly": { vi: "Chỉ đọc tất cả", en: "Everything read-only" },
+  "files.contentReadOnly": { vi: "Chỉ đọc nội dung", en: "Content read-only" },
+  "files.fullPermission": { vi: "Toàn quyền", en: "Full permission" },
   "files.editHint": {
-    vi: "Cho phép sửa tệp cục bộ và từ xa. Khi lưu tệp từ xa, Hostdeck lưu nội dung cũ trên máy này ở dạng không mã hóa.",
-    en: "Edit local and remote files. When you save a remote file, Hostdeck stores its previous contents unencrypted on this device.",
+    vi: "Cho phép mọi thao tác, kể cả sửa và khôi phục tệp. Khi lưu tệp từ xa, Hostdeck lưu nội dung cũ trên máy này mà không mã hóa.",
+    en: "Allow all actions, including editing and restoring files. Saving a remote edit stores the previous contents unencrypted on this device.",
   },
   "files.readOnlyHint": {
-    vi: "Chỉ xem tệp và tải về với tên mới. Chặn tải lên, thay đổi tệp và khôi phục phiên bản, kể cả ghi qua SFTP từ Nginx và MCP. Lệnh terminal vẫn hoạt động và lịch sử cũ vẫn được giữ.",
-    en: "View files and download new copies. Blocks uploads, changes and restores, including SFTP writes from Nginx and MCP. Terminal commands and existing history are unaffected.",
+    vi: "Chỉ xem và tải bản sao mới. Không thể tải lên, tạo, đổi tên, xóa hoặc chỉnh sửa tệp.",
+    en: "View files and download new copies. Uploads, creation, renaming, deletion and editing are disabled.",
+  },
+  "files.contentReadOnlyHint": {
+    vi: "Cho phép tải tệp mới lên, tạo thư mục, đổi tên và xóa. Không thể sửa nội dung, ghi đè hoặc khôi phục tệp.",
+    en: "Also allow uploading new files, creating folders, renaming and deleting. Editing, overwriting and restoring files are blocked.",
+  },
+  "files.scope": {
+    vi: "Áp dụng cho mục Tệp và thao tác ghi qua SFTP từ Nginx và MCP. Không hạn chế lệnh terminal.",
+    en: "Applies to Files and SFTP writes from Nginx and MCP. Terminal commands are unaffected.",
+  },
+  "files.managementError": {
+    vi: "Để quản lý tệp, hãy đổi chế độ trong Cài đặt → Tệp.",
+    en: "To manage files, change the access mode in Settings → Files.",
   },
   "files.readOnlyError": {
-    vi: "Tệp đang ở chế độ chỉ đọc. Để cho phép chỉnh sửa, vào Cài đặt → Tệp.",
-    en: "Files are read-only. Enable editing in Settings → Files to make changes.",
+    vi: "Nội dung tệp chỉ được đọc. Chọn Toàn quyền trong Cài đặt → Tệp để chỉnh sửa.",
+    en: "File contents are read-only. Select Full permission in Settings → Files to edit them.",
   },
   "files.chooseNewPath": {
     vi: "Chế độ chỉ đọc không cho phép ghi đè tệp. Hãy chọn tên khác.",

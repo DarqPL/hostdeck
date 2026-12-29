@@ -1,3 +1,4 @@
+import { FilesPanel } from "./FilesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { translate } from "../../lib/translations";
 import React, { useCallback, useEffect, useState } from "react";
@@ -34,7 +35,8 @@ export const SettingsView: React.FC = () => {
   const { appSettings, setAppSettings, theme, setTheme, refreshAll, pushToast } = useAppStore();
   const { t, lang, setLang } = useT();
 
-  const [form, setForm] = useState<AppSettings>(appSettings);
+  const [draft, setForm] = useState<AppSettings | null>(null);
+  const form = draft ?? appSettings;
   const [savingPrefs, setSavingPrefs] = useState(false);
 
   const [curPass, setCurPass] = useState("");
@@ -55,10 +57,6 @@ export const SettingsView: React.FC = () => {
   const [loadingStats, setLoadingStats] = useState(false);
   const [pruning, setPruning] = useState<string | null>(null);
 
-  useEffect(() => {
-    setForm(appSettings);
-  }, [appSettings]);
-
   const loadStats = useCallback(async () => {
     setLoadingStats(true);
     try {
@@ -75,12 +73,12 @@ export const SettingsView: React.FC = () => {
     void loadStats();
   }, [loadStats]);
 
-  const handleSavePreferences = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const savePreferences = async (settings: AppSettings, panel: "general" | "files") => {
     setSavingPrefs(true);
     try {
-      const saved = await api.settingsSave(form);
+      const saved = await api.settingsSave(settings);
       setAppSettings(saved);
+      if (panel === "general") setForm(null);
       pushToast("success", translate(lang, "settings.saved"));
     } catch (err) {
       pushToast("error", extractErrorMessage(err));
@@ -208,10 +206,19 @@ export const SettingsView: React.FC = () => {
   return (
     <div className="h-full overflow-y-auto p-4 lg:p-5 space-y-4">
       <UpdatesPanel />
+      <FilesPanel
+        key={appSettings.fileAccess}
+        access={appSettings.fileAccess}
+        saving={savingPrefs}
+        onSave={(fileAccess) => void savePreferences({ ...appSettings, fileAccess }, "files")}
+      />
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {/* General Preferences */}
         <form
-          onSubmit={(e) => void handleSavePreferences(e)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void savePreferences({ ...form, fileAccess: appSettings.fileAccess }, "general");
+          }}
           className="rounded-xl border border-border bg-surface p-4 space-y-4"
         >
           <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -369,26 +376,6 @@ export const SettingsView: React.FC = () => {
               {translate(lang, "settings.minimizeToSystemTrayOnCloseKeepsMcp")}
             </label>
           </div>
-
-          <fieldset className="space-y-2 border-t border-border pt-3">
-            <legend className="pr-2 text-sm font-semibold">{t("settings.files")}</legend>
-            <div className="flex flex-wrap gap-4 text-xs">
-              {[false, true].map((readOnly) => (
-                <label key={String(readOnly)} className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="radio"
-                    name="filesAccess"
-                    checked={form.filesReadOnly === readOnly}
-                    onChange={() => setForm({ ...form, filesReadOnly: readOnly })}
-                  />
-                  {t(readOnly ? "files.readOnly" : "files.allowEditing")}
-                </label>
-              ))}
-            </div>
-            <p className="text-xs leading-5 text-muted">
-              {t(form.filesReadOnly ? "files.readOnlyHint" : "files.editHint")}
-            </p>
-          </fieldset>
 
           <div className="flex justify-end">
             <button

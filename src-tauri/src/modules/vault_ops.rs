@@ -16,6 +16,15 @@ use crate::vault::{
 
 pub const NPVAULT_FORMAT: &str = "nodepilot-vault-v1";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[repr(i64)]
+pub enum FileAccess {
+    Full = 0,
+    ReadOnly = 1,
+    ContentReadOnly = 2,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -30,7 +39,7 @@ pub struct AppSettings {
     pub auto_connect_on_unlock: bool,
     #[serde(default)]
     pub run_snippets_directly: bool,
-    pub files_read_only: bool,
+    pub file_access: FileAccess,
 }
 
 impl Default for AppSettings {
@@ -44,7 +53,7 @@ impl Default for AppSettings {
             minimize_to_tray: false,
             auto_connect_on_unlock: false,
             run_snippets_directly: false,
-            files_read_only: false,
+            file_access: FileAccess::Full,
         }
     }
 }

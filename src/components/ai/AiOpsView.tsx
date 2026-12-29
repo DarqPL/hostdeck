@@ -753,8 +753,8 @@ export const AiOpsView: React.FC = () => {
                 {selectedCall.backupId && (
                   <button
                     type="button"
-                    disabled={restoringBackup || appSettings.filesReadOnly}
-                    title={appSettings.filesReadOnly ? translate(lang, "files.readOnlyError") : undefined}
+                    disabled={restoringBackup || appSettings.fileAccess !== "full"}
+                    title={appSettings.fileAccess !== "full" ? translate(lang, "files.readOnlyError") : undefined}
                     onClick={() => void handleRollbackBackup(selectedCall.backupId!)}
                     className="np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
                   >

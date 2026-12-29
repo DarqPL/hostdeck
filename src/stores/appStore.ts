@@ -174,7 +174,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   hostKeyPrompt: null,
   appSettings: {
     autoConnectOnUnlock: false,
-    filesReadOnly: true,
+    fileAccess: "readOnly",
     runSnippetsDirectly: false,
     autoLockMins: 15,
     defaultMonitorIntervalSecs: 3,
