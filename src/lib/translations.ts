@@ -287,6 +287,10 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "sftp.remote": { vi: "VPS", en: "Remote" },
   "sftp.name": { vi: "Tên", en: "Name" },
   "sftp.size": { vi: "Dung lượng", en: "Size" },
+  "sftp.sortHint": {
+    vi: "Sắp xếp theo tên hoặc dung lượng (bấm để đổi chiều)",
+    en: "Sort by name or size (click to change direction)",
+  },
   "sftp.permissions": { vi: "Quyền", en: "Mode" },
   "sftp.modified": { vi: "Cập nhật", en: "Modified" },
   "sftp.transferQueue": { vi: "Truyền file", en: "Transfers" },

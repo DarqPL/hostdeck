@@ -32,6 +32,8 @@ import {
   Loader2,
   CheckCircle2,
   ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useT } from "../../lib/i18n";
@@ -167,6 +169,87 @@ const FolderSize: React.FC<{
   return <>-</>;
 };
 
+type SortKey = "name" | "size";
+type SortDirection = "asc" | "desc";
+
+interface SortState {
+  key: SortKey;
+  direction: SortDirection;
+}
+
+const DEFAULT_SORT: SortState = { key: "name", direction: "asc" };
+
+function nextSortState(current: SortState): SortState {
+  if (current.key === "name") {
+    return current.direction === "asc"
+      ? { key: "name", direction: "desc" }
+      : { key: "size", direction: "desc" };
+  }
+  return current.direction === "desc"
+    ? { key: "size", direction: "asc" }
+    : { key: "name", direction: "asc" };
+}
+
+interface SortableEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+}
+
+function compareEntryNames(a: SortableEntry, b: SortableEntry): number {
+  return a.name.localeCompare(b.name, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+function sortEntries<T extends SortableEntry>(
+  entries: T[],
+  sort: SortState,
+  dirSizes: FolderSizeMap
+): T[] {
+  const direction = sort.direction === "asc" ? 1 : -1;
+  return [...entries].sort((a, b) => {
+    // Keep folders grouped first, matching the backend's default ordering.
+    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    if (sort.key === "name") {
+      return compareEntryNames(a, b) * direction;
+    }
+    const sizeA = a.isDir ? dirSizes[a.path] ?? null : a.size;
+    const sizeB = b.isDir ? dirSizes[b.path] ?? null : b.size;
+    if (sizeA === null && sizeB === null) return compareEntryNames(a, b);
+    if (sizeA === null) return 1;
+    if (sizeB === null) return -1;
+    if (sizeA !== sizeB) return (sizeA - sizeB) * direction;
+    return compareEntryNames(a, b);
+  });
+}
+
+const SortButton: React.FC<{ sort: SortState; onCycle: () => void }> = ({
+  sort,
+  onCycle,
+}) => {
+  const { t } = useT();
+  return (
+    <button
+      type="button"
+      onClick={onCycle}
+      title={t("sftp.sortHint")}
+      aria-label={t("sftp.sortHint")}
+      className="np-btn inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] font-medium"
+    >
+      <ArrowUpDown className="size-3" />
+      <span>{sort.key === "name" ? t("sftp.name") : t("sftp.size")}</span>
+      {sort.direction === "asc" ? (
+        <ArrowUp className="size-3" />
+      ) : (
+        <ArrowDown className="size-3" />
+      )}
+    </button>
+  );
+};
+
 interface TransferItem {
   id: string;
   label: string;
@@ -244,6 +327,8 @@ export const FileManagerView: React.FC = () => {
   const [remoteDirSizes, setRemoteDirSizes] = useState<FolderSizeMap>({});
   const [loadingLocalSizes, setLoadingLocalSizes] = useState(false);
   const [loadingRemoteSizes, setLoadingRemoteSizes] = useState(false);
+  const [localSort, setLocalSort] = useState<SortState>(DEFAULT_SORT);
+  const [remoteSort, setRemoteSort] = useState<SortState>(DEFAULT_SORT);
   const [openingPath, setOpeningPath] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(true);
   const [connecting, setConnecting] = useState(false);
@@ -918,11 +1003,17 @@ export const FileManagerView: React.FC = () => {
     );
   }
 
-  const visibleLocal = (localListing?.entries ?? []).filter(
-    (e) => showHidden || !e.name.startsWith(".")
+  const visibleLocal = sortEntries(
+    (localListing?.entries ?? []).filter(
+      (e) => showHidden || !e.name.startsWith(".")
+    ),
+    localSort,
+    localDirSizes
   );
-  const visibleRemote = remoteEntries.filter(
-    (e) => showHidden || !e.name.startsWith(".")
+  const visibleRemote = sortEntries(
+    remoteEntries.filter((e) => showHidden || !e.name.startsWith(".")),
+    remoteSort,
+    remoteDirSizes
   );
   const remoteSegments = remotePath.split("/").filter(Boolean);
   const activeCount = transfers.filter((tr) => tr.status === "active").length;
@@ -1072,26 +1163,34 @@ export const FileManagerView: React.FC = () => {
             <span className="truncate text-xs font-semibold text-foreground">
               {t("sftp.local")} · <span className="font-mono-code font-normal text-muted">{driveRoots !== null ? t("sftp.thisPc") : localListing?.path || "~"}</span>
             </span>
-            {driveRoots === null && (
-              <button
-                type="button"
-                onClick={() => void loadLocal(null, true)}
-                className="np-btn ml-auto inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs"
-              >
-                <HardDrive className="size-3.5" />{t("sftp.thisPc")}
-              </button>
-            )}
-            {localListing && (
-              <button
-                type="button"
-                onClick={() => void loadLocal(localListing.parent, !localListing.parent)}
-                className="cursor-pointer rounded-md p-1 text-muted hover:bg-item-hover hover:text-foreground"
-                title={t("sftp.parentFolder")}
-                aria-label={t("sftp.parentFolder")}
-              >
-                <ArrowUp className="size-3.5" />
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-1">
+              {driveRoots === null && localListing && (
+                <SortButton
+                  sort={localSort}
+                  onCycle={() => setLocalSort(nextSortState)}
+                />
+              )}
+              {driveRoots === null && (
+                <button
+                  type="button"
+                  onClick={() => void loadLocal(null, true)}
+                  className="np-btn ml-auto inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs"
+                >
+                  <HardDrive className="size-3.5" />{t("sftp.thisPc")}
+                </button>
+              )}
+              {localListing && (
+                <button
+                  type="button"
+                  onClick={() => void loadLocal(localListing.parent, !localListing.parent)}
+                  className="cursor-pointer rounded-md p-1 text-muted hover:bg-item-hover hover:text-foreground"
+                  title={t("sftp.parentFolder")}
+                  aria-label={t("sftp.parentFolder")}
+                >
+                  <ArrowUp className="size-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1244,29 +1343,35 @@ export const FileManagerView: React.FC = () => {
           </div>
 
           {/* Remote Breadcrumb */}
-          <div className="flex items-center gap-1 overflow-x-auto border-b border-border px-3.5 py-1.5 font-mono-code text-[11px] text-muted">
-            <button
-              type="button"
-              onClick={() => void loadRemote("/")}
-              className="cursor-pointer hover:text-foreground"
-            >
-              /
-            </button>
-            {remoteSegments.map((seg, i) => {
-              const target = "/" + remoteSegments.slice(0, i + 1).join("/");
-              return (
-                <React.Fragment key={target}>
-                  <ChevronRight className="size-3 shrink-0 text-muted" />
-                  <button
-                    type="button"
-                    onClick={() => void loadRemote(target)}
-                    className="shrink-0 cursor-pointer hover:text-foreground"
-                  >
-                    {seg}
-                  </button>
-                </React.Fragment>
-              );
-            })}
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-1.5 text-[11px] text-muted">
+            <div className="flex min-w-0 items-center gap-1 overflow-x-auto font-mono-code">
+              <button
+                type="button"
+                onClick={() => void loadRemote("/")}
+                className="cursor-pointer hover:text-foreground"
+              >
+                /
+              </button>
+              {remoteSegments.map((seg, i) => {
+                const target = "/" + remoteSegments.slice(0, i + 1).join("/");
+                return (
+                  <React.Fragment key={target}>
+                    <ChevronRight className="size-3 shrink-0 text-muted" />
+                    <button
+                      type="button"
+                      onClick={() => void loadRemote(target)}
+                      className="shrink-0 cursor-pointer hover:text-foreground"
+                    >
+                      {seg}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+            <SortButton
+              sort={remoteSort}
+              onCycle={() => setRemoteSort(nextSortState)}
+            />
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
