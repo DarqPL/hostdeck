@@ -23,6 +23,7 @@ import {
   Zap,
   Settings,
   Info,
+  SquareTerminal,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useT } from "../../lib/i18n";
@@ -86,6 +87,7 @@ export const CommandPalette: React.FC = () => {
       { id: "nav-security", label: t("sec.security"), subtitle: translate(lang, "commandPalette.ufwRulesListeningPortsFail2banSshKeys"), group: gSec, icon: Shield, onSelect: () => setActiveSection("security") },
       { id: "nav-maintenance", label: t("sec.maintenance"), subtitle: translate(lang, "commandPalette.crontabPackageUpgradesDiskUsage"), group: gSys, icon: Clock, onSelect: () => setActiveSection("maintenance") },
       { id: "nav-services", label: t("sec.services"), subtitle: translate(lang, "commandPalette.systemdUnitsAndJournalctlLogs"), group: gSys, icon: Activity, onSelect: () => setActiveSection("services") },
+      { id: "nav-tmux", label: t("sec.tmux"), subtitle: translate(lang, "commandPalette.tmuxSessionsWindowsAndPanes"), group: gSys, icon: SquareTerminal, onSelect: () => setActiveSection("tmux") },
       { id: "nav-ports", label: t("sec.ports"), subtitle: "ss -tulpn TCP/UDP", group: gSys, icon: Radar, onSelect: () => setActiveSection("ports") },
       { id: "nav-batch", label: t("sec.batch"), subtitle: translate(lang, "commandPalette.runACommandAcrossMultipleServers"), group: gTools, icon: Radio, onSelect: () => setActiveSection("batch") },
       { id: "nav-alerts", label: t("sec.alerts"), subtitle: "Telegram, Discord, Webhook", group: gTools, icon: Bell, onSelect: () => setActiveSection("alerts") },

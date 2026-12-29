@@ -22,6 +22,7 @@ import {
   Plus,
   X,
   Info,
+  SquareTerminal,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useT } from "../../lib/i18n";
@@ -39,6 +40,7 @@ const TAB_ICONS: Record<ActiveSection, React.ComponentType<{ className?: string 
   ports: ArrowLeftRight,
   maintenance: Clock,
   services: Activity,
+  tmux: SquareTerminal,
   fleet: Server,
   batch: Radio,
   alerts: Bell,
@@ -62,6 +64,7 @@ const QUICK_OPEN_LIST: ActiveSection[] = [
   "security",
   "ai",
   "services",
+  "tmux",
   "ports",
   "backups",
   "maintenance",

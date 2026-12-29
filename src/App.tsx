@@ -21,6 +21,7 @@ import { MonitorView } from "./components/monitor/MonitorView";
 import { TerminalView } from "./components/terminal/TerminalView";
 import { FileManagerView } from "./components/files/FileManagerView";
 import { ServicesLogsView } from "./components/services/ServicesLogsView";
+import { TmuxView } from "./components/tmux/TmuxView";
 import { PortsView } from "./components/ports/PortsView";
 import { SecurityView } from "./components/security/SecurityView";
 import { MaintenanceView } from "./components/maintenance/MaintenanceView";
@@ -198,6 +199,7 @@ export const App: React.FC = () => {
             <TerminalView visible={activeSection === "terminal"} />
             {activeSection === "files" && <FileManagerView />}
             {activeSection === "services" && <ServicesLogsView />}
+            {activeSection === "tmux" && <TmuxView />}
             {activeSection === "ports" && <PortsView />}
             {activeSection === "security" && <SecurityView />}
             {activeSection === "maintenance" && <MaintenanceView />}

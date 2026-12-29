@@ -40,6 +40,7 @@ use crate::modules::{
     },
     ssh_import::{self, SshConfigCandidate},
     systemd::{self, LogQueryResult, SystemdService},
+    tmux::{self, TmuxOverview},
     vault_ops::{self, AppSettings, StorageStats, VaultExportSummary, VaultImportSummary},
 };
 use crate::monitor::METRICS_BATCH_COMMAND;
@@ -496,7 +497,7 @@ pub async fn terminal_open(
     let _ = state.vault.get_key()?;
     let sid = state
         .terminals
-        .open_session(app, &state.ssh_pool, &server_id, cols, rows)
+        .open_session(app, &state.ssh_pool, &server_id, cols, rows, None)
         .await?;
     state.db.log_audit(
         Some(&server_id),
@@ -2276,6 +2277,266 @@ pub async fn pm2_get_logs(
 ) -> AppResult<String> {
     let _ = state.vault.get_key()?;
     pm2::get_logs(&state.ssh_pool, &server_id, &target, lines.unwrap_or(100)).await
+}
+
+// --- Tmux Session Manager ---
+
+#[tauri::command]
+pub async fn tmux_overview(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> AppResult<TmuxOverview> {
+    let _ = state.vault.get_key()?;
+    tmux::overview(&state.ssh_pool, &server_id).await
+}
+
+#[tauri::command]
+pub async fn tmux_create_session(
+    state: State<'_, AppState>,
+    server_id: String,
+    name: String,
+    start_dir: Option<String>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg =
+        tmux::create_session(&state.ssh_pool, &server_id, &name, start_dir.as_deref()).await?;
+    state
+        .db
+        .log_audit(Some(&server_id), "tmux.create", &name, "ok", &msg);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_rename_session(
+    state: State<'_, AppState>,
+    server_id: String,
+    session_id: String,
+    new_name: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::rename_session(&state.ssh_pool, &server_id, &session_id, &new_name).await?;
+    state
+        .db
+        .log_audit(Some(&server_id), "tmux.rename", &session_id, "ok", &msg);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_kill_session(
+    state: State<'_, AppState>,
+    server_id: String,
+    session_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::kill_session(&state.ssh_pool, &server_id, &session_id).await?;
+    state
+        .db
+        .log_audit(Some(&server_id), "tmux.kill", &session_id, "ok", &msg);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_new_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    session_id: String,
+    name: Option<String>,
+    start_dir: Option<String>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::new_window(
+        &state.ssh_pool,
+        &server_id,
+        &session_id,
+        name.as_deref(),
+        start_dir.as_deref(),
+    )
+    .await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.new_window",
+        &session_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_rename_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    window_id: String,
+    name: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::rename_window(&state.ssh_pool, &server_id, &window_id, &name).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.rename_window",
+        &window_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_kill_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    window_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::kill_window(&state.ssh_pool, &server_id, &window_id).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.kill_window",
+        &window_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_split_pane(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+    direction: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::split_pane(&state.ssh_pool, &server_id, &pane_id, &direction).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.split_pane",
+        &pane_id,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_kill_pane(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::kill_pane(&state.ssh_pool, &server_id, &pane_id).await?;
+    state
+        .db
+        .log_audit(Some(&server_id), "tmux.kill_pane", &pane_id, "ok", &msg);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_select_window(
+    state: State<'_, AppState>,
+    server_id: String,
+    window_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    tmux::select_window(&state.ssh_pool, &server_id, &window_id).await
+}
+
+#[tauri::command]
+pub async fn tmux_select_pane(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    tmux::select_pane(&state.ssh_pool, &server_id, &pane_id).await
+}
+
+#[tauri::command]
+pub async fn tmux_send_key(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+    key: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::send_key(&state.ssh_pool, &server_id, &pane_id, &key).await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.send_key",
+        &pane_id,
+        "ok",
+        &key,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_capture_pane(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+    lines: Option<u32>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    tmux::capture_pane(&state.ssh_pool, &server_id, &pane_id, lines.unwrap_or(200)).await
+}
+
+#[tauri::command]
+pub async fn tmux_send_keys(
+    state: State<'_, AppState>,
+    server_id: String,
+    pane_id: String,
+    text: String,
+    enter: Option<bool>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = tmux::send_keys(
+        &state.ssh_pool,
+        &server_id,
+        &pane_id,
+        &text,
+        enter.unwrap_or(true),
+    )
+    .await?;
+    let summary = format!("{} chars", text.chars().count());
+    state
+        .db
+        .log_audit(Some(&server_id), "tmux.send_keys", &pane_id, "ok", &summary);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn tmux_attach(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server_id: String,
+    session_id: String,
+    cols: u32,
+    rows: u32,
+    window_id: Option<String>,
+    pane_id: Option<String>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let command = tmux::attach_command(&session_id)?;
+    if let Some(window_id) = window_id.as_deref() {
+        tmux::select_window(&state.ssh_pool, &server_id, window_id).await?;
+    }
+    if let Some(pane_id) = pane_id.as_deref() {
+        tmux::select_pane(&state.ssh_pool, &server_id, pane_id).await?;
+    }
+    let sid = state
+        .terminals
+        .open_session(app, &state.ssh_pool, &server_id, cols, rows, Some(&command))
+        .await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "tmux.attach",
+        &session_id,
+        "ok",
+        "Opened terminal attached to tmux session",
+    );
+    Ok(sid)
 }
 
 // --- SSH Local Port Forwarding (DB / Private Service Tunnels) ---
