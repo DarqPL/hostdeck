@@ -17,6 +17,7 @@ pub mod proxy;
 pub mod security;
 pub mod ssh_import;
 pub mod systemd;
+pub mod tmux;
 pub mod vault_ops;
 
 use crate::error::{AppError, AppResult};

@@ -266,6 +266,13 @@ pub fn run() {
             commands::pm2_get_overview,
             commands::pm2_control_process,
             commands::pm2_get_logs,
+            commands::tmux_overview,
+            commands::tmux_create_session,
+            commands::tmux_rename_session,
+            commands::tmux_kill_session,
+            commands::tmux_capture_pane,
+            commands::tmux_send_keys,
+            commands::tmux_attach,
             commands::tunnel_list,
             commands::tunnel_start,
             commands::tunnel_stop,
@@ -928,6 +935,54 @@ mod integration_tests {
 
         let pruned = db.prune_old_metrics(0).expect("prune metrics");
         assert!(pruned >= 1);
+
+        // 14. Tmux Session Manager E2E
+        let tmux_before = modules::tmux::overview(&pool, &server_id)
+            .await
+            .expect("tmux overview");
+        assert!(tmux_before.installed);
+        assert_eq!(tmux_before.version.as_deref(), Some("tmux 3.4"));
+        assert!(tmux_before.sessions.iter().any(|s| s.name == "web-app"));
+
+        modules::tmux::create_session(&pool, &server_id, "e2e-tmux", Some("/opt"))
+            .await
+            .expect("create tmux session");
+        let tmux_created = modules::tmux::overview(&pool, &server_id)
+            .await
+            .expect("tmux overview after create");
+        let created = tmux_created
+            .sessions
+            .iter()
+            .find(|s| s.name == "e2e-tmux")
+            .expect("created tmux session");
+        let pane_id = created.windows[0].panes[0].id.clone();
+
+        modules::tmux::rename_session(&pool, &server_id, &created.id, "e2e-renamed")
+            .await
+            .expect("rename tmux session");
+        modules::tmux::send_keys(&pool, &server_id, &pane_id, "echo hostdeck-tmux", true)
+            .await
+            .expect("send tmux keys");
+        let captured = modules::tmux::capture_pane(&pool, &server_id, &pane_id, 50)
+            .await
+            .expect("capture tmux pane");
+        assert!(captured.contains("echo hostdeck-tmux"));
+
+        let attach_cmd = modules::tmux::attach_command(&created.id).unwrap();
+        let attach_out = pool
+            .exec_command(&server_id, &attach_cmd, 10)
+            .await
+            .expect("tmux attach command");
+        assert_eq!(attach_out.exit_code, 0);
+        assert!(attach_out.stdout.contains("Attached"));
+
+        modules::tmux::kill_session(&pool, &server_id, &created.id)
+            .await
+            .expect("kill tmux session");
+        let tmux_after = modules::tmux::overview(&pool, &server_id)
+            .await
+            .expect("tmux overview after kill");
+        assert!(!tmux_after.sessions.iter().any(|s| s.id == created.id));
 
         // Cleanup
         pool.disconnect_all().await;

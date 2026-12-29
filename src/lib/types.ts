@@ -203,6 +203,7 @@ export type ActiveSection =
   | "terminal"
   | "files"
   | "services"
+  | "tmux"
   | "ports"
   | "security"
   | "maintenance"
@@ -234,6 +235,41 @@ export interface SystemdService {
 export interface LogQueryResult {
   source: string;
   lines: string[];
+}
+
+export interface TmuxPane {
+  id: string;
+  windowId: string;
+  index: number;
+  title: string;
+  currentCommand: string;
+  active: boolean;
+  width: number;
+  height: number;
+  pid: number;
+}
+
+export interface TmuxWindow {
+  id: string;
+  index: number;
+  name: string;
+  active: boolean;
+  panes: TmuxPane[];
+}
+
+export interface TmuxSession {
+  id: string;
+  name: string;
+  attached: number;
+  created: number;
+  activity: number;
+  windows: TmuxWindow[];
+}
+
+export interface TmuxOverview {
+  installed: boolean;
+  version: string | null;
+  sessions: TmuxSession[];
 }
 
 export interface ListeningPort {

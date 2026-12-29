@@ -94,6 +94,7 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "sec.ports": { vi: "Cổng & Tunnel", en: "Ports & Tunnels" },
   "sec.maintenance": { vi: "Cron & Công thức", en: "Cron & Playbooks" },
   "sec.services": { vi: "Dịch vụ & PM2", en: "Services & PM2" },
+  "sec.tmux": { vi: "Tmux", en: "Tmux" },
   "sec.fleet": { vi: "Máy chủ", en: "Servers" },
   "sec.batch": { vi: "Chạy lệnh", en: "Batch" },
   "sec.alerts": { vi: "Cảnh báo", en: "Alerts" },
@@ -1188,6 +1189,10 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Dịch vụ systemd và nhật ký journalctl",
     en: "Systemd units and journalctl logs",
   },
+  "commandPalette.tmuxSessionsWindowsAndPanes": {
+    vi: "Phiên, cửa sổ và khung tmux",
+    en: "Tmux sessions, windows, and panes",
+  },
   "commandPalette.runACommandAcrossMultipleServers": {
     vi: "Chạy 1 lệnh trên nhiều máy chủ cùng lúc",
     en: "Run a command across multiple servers",
@@ -1641,6 +1646,114 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "appStore.vaultLockedAndActiveSshSessionsClosed": {
     vi: "Đã khóa két và đóng các phiên SSH đang mở.",
     en: "Vault locked and active SSH sessions closed.",
+  },
+
+  // Tmux Session Manager
+  "tmux.newSession": { vi: "Phiên mới", en: "New session" },
+  "tmux.newSessionTitle": { vi: "Tạo phiên tmux", en: "Create tmux session" },
+  "tmux.sessions": { vi: "Phiên", en: "Sessions" },
+  "tmux.noSessions": { vi: "Chưa có phiên tmux nào.", en: "No tmux sessions yet." },
+  "tmux.noSessionsHint": {
+    vi: "Tạo một phiên để bắt đầu.",
+    en: "Create a session to get started.",
+  },
+  "tmux.ownerHint": {
+    vi: "Phiên tmux thuộc người dùng SSH {username}.",
+    en: "Sessions belong to the SSH user {username}.",
+  },
+  "tmux.selectSession": {
+    vi: "Chọn một phiên để xem cửa sổ và khung.",
+    en: "Select a session to view windows and panes.",
+  },
+  "tmux.windowCount": {
+    vi: "{count} cửa sổ",
+    en: "{count} window(s)",
+  },
+  "tmux.createdAt": { vi: "Tạo lúc {time}", en: "Created {time}" },
+  "tmux.attachedCount": {
+    vi: "Đã gắn ({count})",
+    en: "Attached ({count})",
+  },
+  "tmux.detached": { vi: "Chưa gắn", en: "Detached" },
+  "tmux.attach": { vi: "Gắn vào", en: "Attach" },
+  "tmux.attachedToast": {
+    vi: "Đã mở terminal gắn vào {name}.",
+    en: "Opened terminal attached to {name}.",
+  },
+  "tmux.rename": { vi: "Đổi tên", en: "Rename" },
+  "tmux.renameTitle": { vi: "Đổi tên phiên tmux", en: "Rename tmux session" },
+  "tmux.kill": { vi: "Kết thúc", en: "Kill" },
+  "tmux.killConfirmTitle": {
+    vi: "Kết thúc phiên tmux {name}?",
+    en: "Kill tmux session {name}?",
+  },
+  "tmux.killConfirmMessage": {
+    vi: "Tất cả cửa sổ và tiến trình đang chạy trong phiên này sẽ bị dừng.",
+    en: "All windows and running processes in this session will be terminated.",
+  },
+  "tmux.killedToast": {
+    vi: "Đã kết thúc phiên {name}.",
+    en: "Killed session {name}.",
+  },
+  "tmux.createdToast": {
+    vi: "Đã tạo phiên {name}.",
+    en: "Created session {name}.",
+  },
+  "tmux.renamedToast": {
+    vi: "Đã đổi tên phiên thành {name}.",
+    en: "Renamed session to {name}.",
+  },
+  "tmux.nameRequired": { vi: "Nhập tên phiên.", en: "Enter a session name." },
+  "tmux.nameInvalid": {
+    vi: "Tên chỉ gồm chữ, số, dấu gạch ngang và gạch dưới (tối đa 64 ký tự).",
+    en: "Use only letters, numbers, hyphens, and underscores (max 64 characters).",
+  },
+  "tmux.sessionName": { vi: "Tên phiên", en: "Session name" },
+  "tmux.sessionNameHint": {
+    vi: "Chỉ dùng chữ, số, '-' và '_'.",
+    en: "Only letters, numbers, '-' and '_'.",
+  },
+  "tmux.startDir": {
+    vi: "Thư mục bắt đầu (tùy chọn)",
+    en: "Start directory (optional)",
+  },
+  "tmux.create": { vi: "Tạo", en: "Create" },
+  "tmux.windowsAndPanes": { vi: "Cửa sổ & khung", en: "Windows & panes" },
+  "tmux.noWindows": {
+    vi: "Phiên này chưa có cửa sổ.",
+    en: "This session has no windows.",
+  },
+  "tmux.activeWindow": { vi: "Đang chọn", en: "Active" },
+  "tmux.preview": { vi: "Nội dung khung", en: "Pane preview" },
+  "tmux.capture": {
+    vi: "Chụp lại nội dung khung",
+    en: "Capture pane",
+  },
+  "tmux.previewEmpty": {
+    vi: "Khung không có nội dung.",
+    en: "Pane has no output.",
+  },
+  "tmux.sendPlaceholder": {
+    vi: "Gửi lệnh hoặc văn bản tới khung...",
+    en: "Send a command or text to the pane...",
+  },
+  "tmux.pressEnter": { vi: "Nhấn Enter", en: "Press Enter" },
+  "tmux.send": { vi: "Gửi", en: "Send" },
+  "tmux.noPaneSelected": {
+    vi: "Chọn một khung để xem trước.",
+    en: "Select a pane to preview.",
+  },
+  "tmux.loadFailed": {
+    vi: "Không thể tải tmux.",
+    en: "Couldn't load tmux.",
+  },
+  "tmux.notInstalledTitle": {
+    vi: "Chưa cài tmux trên máy chủ này",
+    en: "tmux is not installed on this server",
+  },
+  "tmux.notInstalledHint": {
+    vi: "Cài tmux trên VPS (ví dụ: apt install tmux hoặc dnf install tmux) rồi làm mới.",
+    en: "Install tmux on the VPS (for example: apt install tmux or dnf install tmux), then refresh.",
   },
 };
 
