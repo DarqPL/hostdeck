@@ -30,6 +30,7 @@ pub struct AppSettings {
     pub auto_connect_on_unlock: bool,
     #[serde(default)]
     pub run_snippets_directly: bool,
+    pub files_read_only: bool,
 }
 
 impl Default for AppSettings {
@@ -43,6 +44,7 @@ impl Default for AppSettings {
             minimize_to_tray: false,
             auto_connect_on_unlock: false,
             run_snippets_directly: false,
+            files_read_only: false,
         }
     }
 }

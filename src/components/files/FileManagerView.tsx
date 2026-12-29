@@ -131,6 +131,7 @@ interface InternalDragState {
 
 export const FileManagerView: React.FC = () => {
   const {
+    appSettings: { filesReadOnly: readOnly },
     servers,
     selectedServerId,
     setHostKeyPrompt,
@@ -251,7 +252,7 @@ export const FileManagerView: React.FC = () => {
   const uploadLocalPaths = useCallback(
     async (paths: string[]) => {
       const srv = serverRef.current;
-      if (!srv?.connected || paths.length === 0) return;
+      if (readOnly || !srv?.connected || paths.length === 0) return;
       const destDir = remotePathRef.current;
       setQueueOpen(true);
 
@@ -288,7 +289,7 @@ export const FileManagerView: React.FC = () => {
             )
           );
         } catch (err) {
-          const msg = extractErrorMessage(err);
+          const msg = extractErrorMessage(err, t);
           setTransfers((prev) =>
             prev.map((item) =>
               item.id === tid ? { ...item, status: "error", error: msg } : item
@@ -306,7 +307,7 @@ export const FileManagerView: React.FC = () => {
         );
       }
     },
-    [loadRemote, pushToast, lang]
+    [loadRemote, pushToast, lang, readOnly, t]
   );
 
   // Download a remote file either via Windows Save dialog or directly into a local dir
@@ -350,7 +351,7 @@ export const FileManagerView: React.FC = () => {
         if (request === localRequest.current && localListing?.path) await loadLocal(localListing.path);
         pushToast("success", translate(lang, "fileManager.downloadedName", { name: entry.name }));
       } catch (err) {
-        const msg = extractErrorMessage(err);
+        const msg = extractErrorMessage(err, t);
         setTransfers((prev) =>
           prev.map((item) =>
             item.id === tid ? { ...item, status: "error", error: msg } : item
@@ -359,12 +360,12 @@ export const FileManagerView: React.FC = () => {
         pushToast("error", msg);
       }
     },
-    [localListing?.path, loadLocal, pushToast, lang]
+    [localListing?.path, loadLocal, pushToast, lang, t]
   );
 
   // Native Tauri v2 OS Drag-and-Drop (drag files/folders directly from Windows Explorer!)
   useEffect(() => {
-    if (!isTauriRuntime() || !server?.connected) return;
+    if (readOnly || !isTauriRuntime() || !server?.connected) return;
     let active = true;
     let unlisten: (() => void) | undefined;
 
@@ -398,7 +399,7 @@ export const FileManagerView: React.FC = () => {
       setOsDragOver(false);
       if (unlisten) unlisten();
     };
-  }, [server?.id, server?.connected, uploadLocalPaths]);
+  }, [server?.id, server?.connected, uploadLocalPaths, readOnly]);
 
   // Internal pointer drag-and-drop between Local pane <-> Remote pane
   useEffect(() => {
@@ -577,6 +578,10 @@ export const FileManagerView: React.FC = () => {
     }
 
     if (BINARY_EXTS.has(ext)) {
+      if (readOnly) {
+        pushToast("error", t("files.readOnlyError"));
+        return;
+      }
       try {
         await api.localOpenPath(entry.path);
       } catch (err) {
@@ -606,7 +611,7 @@ export const FileManagerView: React.FC = () => {
   };
 
   const handleSaveEditor = async () => {
-    if (!editor) return;
+    if (readOnly || !editor) return;
     setSavingFile(true);
     try {
       if (editor.scope === "remote") {
@@ -623,7 +628,7 @@ export const FileManagerView: React.FC = () => {
       }
       pushToast("success", translate(lang, "fileManager.savedName", { name: editor.name }));
     } catch (err) {
-      pushToast("error", extractErrorMessage(err));
+      pushToast("error", extractErrorMessage(err, t));
     } finally {
       setSavingFile(false);
     }
@@ -661,7 +666,7 @@ export const FileManagerView: React.FC = () => {
 
   // Safe Delete using blocking React ConfirmModal (NEVER window.confirm!)
   const handleDeleteEntry = async (entry: SftpEntry) => {
-    if (!server) return;
+    if (readOnly || !server) return;
     const ok = await askConfirm({
       title:
         translate(lang, entry.isDir ? "files.deleteFolder" : "files.deleteFile", { name: entry.name }),
@@ -678,14 +683,14 @@ export const FileManagerView: React.FC = () => {
       await loadRemote(remotePath);
       pushToast("success", translate(lang, "fileManager.deletedName", { name: entry.name }));
     } catch (err) {
-      pushToast("error", extractErrorMessage(err));
+      pushToast("error", extractErrorMessage(err, t));
     }
   };
 
   // Safe Input Modal submit (mkdir / mkfile / rename - NEVER window.prompt!)
   const handleInputDialogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!server || !inputDialog || !inputDialog.value.trim()) return;
+    if (readOnly || !server || !inputDialog || !inputDialog.value.trim()) return;
     const val = inputDialog.value.trim();
     const baseRemote = remotePath === "/" ? "" : remotePath.replace(/\/$/, "");
 
@@ -709,7 +714,7 @@ export const FileManagerView: React.FC = () => {
       }
       setInputDialog(null);
     } catch (err) {
-      pushToast("error", extractErrorMessage(err));
+      pushToast("error", extractErrorMessage(err, t));
     } finally {
       setInputBusy(false);
     }
@@ -748,6 +753,11 @@ export const FileManagerView: React.FC = () => {
     (e) => showHidden || !e.name.startsWith(".")
   );
   const remoteSegments = remotePath.split("/").filter(Boolean);
+  const readOnlyBadge = readOnly && (
+    <span className="shrink-0 rounded bg-warning-bg px-2 py-1 text-xs font-medium text-warning" title={t("files.readOnlyError")}>
+      {t("files.readOnly")}
+    </span>
+  );
   const activeCount = transfers.filter((tr) => tr.status === "active").length;
 
   return (
@@ -755,10 +765,12 @@ export const FileManagerView: React.FC = () => {
       {/* Top Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          {readOnlyBadge}
           <button
             type="button"
+            disabled={readOnly}
             onClick={() => void handlePickFilesUpload()}
-            className="np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
+            className="disabled:opacity-40 disabled:cursor-not-allowed np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
           >
             <Upload className="size-3.5" />
             <span>{t("sftp.upload")}</span>
@@ -766,8 +778,9 @@ export const FileManagerView: React.FC = () => {
 
           <button
             type="button"
+            disabled={readOnly}
             onClick={() => void handlePickFolderUpload()}
-            className="np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+            className="disabled:opacity-40 disabled:cursor-not-allowed np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
           >
             <FolderUp className="size-3.5 text-muted" />
             <span>{translate(lang, "fileManager.uploadFolder")}</span>
@@ -785,6 +798,7 @@ export const FileManagerView: React.FC = () => {
 
           <button
             type="button"
+            disabled={readOnly}
             onClick={() =>
               setInputDialog({
                 mode: "mkdir",
@@ -793,7 +807,7 @@ export const FileManagerView: React.FC = () => {
                 value: "",
               })
             }
-            className="np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+            className="disabled:opacity-40 disabled:cursor-not-allowed np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
           >
             <FolderPlus className="size-3.5 text-muted" />
             <span>{t("sftp.newFolder")}</span>
@@ -801,6 +815,7 @@ export const FileManagerView: React.FC = () => {
 
           <button
             type="button"
+            disabled={readOnly}
             onClick={() =>
               setInputDialog({
                 mode: "mkfile",
@@ -809,7 +824,7 @@ export const FileManagerView: React.FC = () => {
                 value: "",
               })
             }
-            className="np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
+            className="disabled:opacity-40 disabled:cursor-not-allowed np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium"
           >
             <FilePlus className="size-3.5 text-muted" />
             <span>{t("sftp.newFile")}</span>
@@ -850,6 +865,7 @@ export const FileManagerView: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={readOnly}
               onClick={() =>
                 setInputDialog({
                   mode: "rename",
@@ -859,15 +875,16 @@ export const FileManagerView: React.FC = () => {
                   targetEntry: selectedRemote,
                 })
               }
-              className="np-btn inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:text-foreground"
+              className="disabled:opacity-40 disabled:cursor-not-allowed np-btn inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:text-foreground"
               title={translate(lang, "fileManager.rename")}
             >
               <Pencil className="size-3.5" />
             </button>
             <button
               type="button"
+              disabled={readOnly}
               onClick={() => void handleDeleteEntry(selectedRemote)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-danger-bg px-2.5 text-xs font-medium text-danger hover:bg-danger-bg-hover"
+              className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-danger-bg px-2.5 text-xs font-medium text-danger hover:bg-danger-bg-hover"
             >
               <Trash2 className="size-3.5" />
               <span>{t("common.delete")}</span>
@@ -943,7 +960,7 @@ export const FileManagerView: React.FC = () => {
                       onClick={() => setSelectedLocal(entry)}
                       onDoubleClick={() => void openLocalEntry(entry)}
                       onMouseDown={(e) => {
-                        if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+                        if (readOnly || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
                         setInternalDrag({
                           kind: "local",
                           name: entry.name,
@@ -995,9 +1012,10 @@ export const FileManagerView: React.FC = () => {
                           )}
                           <button
                             type="button"
+                            disabled={readOnly}
                             onClick={() => void uploadLocalPaths([entry.path])}
                             title={translate(lang, "fileManager.uploadToRemotepath", { remotePath })}
-                            className="cursor-pointer rounded p-1 text-muted hover:bg-primary-light hover:text-primary"
+                            className="disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer rounded p-1 text-muted hover:bg-primary-light hover:text-primary"
                           >
                             <Upload className="size-3.5" />
                           </button>
@@ -1178,6 +1196,7 @@ export const FileManagerView: React.FC = () => {
                           )}
                           <button
                             type="button"
+                            disabled={readOnly}
                             onClick={() =>
                               setInputDialog({
                                 mode: "rename",
@@ -1188,15 +1207,16 @@ export const FileManagerView: React.FC = () => {
                               })
                             }
                             title={translate(lang, "fileManager.rename")}
-                            className="cursor-pointer rounded p-1 text-muted hover:bg-item-hover hover:text-foreground"
+                            className="disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer rounded p-1 text-muted hover:bg-item-hover hover:text-foreground"
                           >
                             <Pencil className="size-3.5" />
                           </button>
                           <button
                             type="button"
+                            disabled={readOnly}
                             onClick={() => void handleDeleteEntry(entry)}
                             title={t("common.delete")}
-                            className="cursor-pointer rounded p-1 text-muted hover:bg-danger-bg hover:text-danger"
+                            className="disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer rounded p-1 text-muted hover:bg-danger-bg hover:text-danger"
                           >
                             <Trash2 className="size-3.5" />
                           </button>
@@ -1208,7 +1228,7 @@ export const FileManagerView: React.FC = () => {
                 {visibleRemote.length === 0 && !loadingRemote && (
                   <tr>
                     <td colSpan={4} className="py-10 text-center text-xs text-muted">
-                      {translate(lang, "fileManager.emptyFolderDropFilesFromWindowsHereTo")}
+                      {t(readOnly ? "files.empty" : "fileManager.emptyFolderDropFilesFromWindowsHereTo")}
                     </td>
                   </tr>
                 )}
@@ -1243,7 +1263,7 @@ export const FileManagerView: React.FC = () => {
               ? ` · ${activeCount} ${translate(lang, "fileManager.active")}`
               : transfers.length > 0
               ? ` · ${transfers.length}`
-              : translate(lang, "fileManager.dragFilesOrFoldersFromWindowsOntoThe")}
+              : readOnly ? null : translate(lang, "fileManager.dragFilesOrFoldersFromWindowsOntoThe")}
           </span>
           <ChevronDown className={`size-3.5 transition ${queueOpen ? "" : "-rotate-90"}`} />
         </button>
@@ -1304,7 +1324,7 @@ export const FileManagerView: React.FC = () => {
       )}
 
       {/* Create Folder / Create File / Rename Modal (replaces window.prompt) */}
-      {inputDialog && (
+      {!readOnly && inputDialog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
           onClick={() => !inputBusy && setInputDialog(null)}
@@ -1424,7 +1444,7 @@ export const FileManagerView: React.FC = () => {
                     <Download className="size-3.5" />
                     <span>{t("sftp.download")}</span>
                   </button>
-                ) : (
+                ) : !readOnly && (
                   <button
                     type="button"
                     onClick={() => void api.localOpenPath(imagePreview.path)}
@@ -1464,6 +1484,7 @@ export const FileManagerView: React.FC = () => {
                 <span className="truncate font-mono-code text-xs text-foreground">
                   {editor.path}
                 </span>
+                {readOnlyBadge}
                 {editor.content !== editor.original && (
                   <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[10px] font-medium text-warning">
                     {translate(lang, "fileManager.modified")}
@@ -1497,8 +1518,8 @@ export const FileManagerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleSaveEditor()}
-                  disabled={savingFile}
-                  className="np-btn-primary inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
+                  disabled={readOnly || savingFile}
+                  className="disabled:opacity-40 disabled:cursor-not-allowed np-btn-primary inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
                 >
                   {savingFile ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
                   <span>{t("common.save")}</span>
@@ -1524,17 +1545,17 @@ export const FileManagerView: React.FC = () => {
                     modified={editor.content}
                     language={guessMonacoLanguage(editor.path)}
                     theme="vs-dark"
-                    options={{ readOnly: false, minimap: { enabled: false }, fontSize: 12 }}
+                    options={{ readOnly, originalEditable: false, minimap: { enabled: false }, fontSize: 12 }}
                   />
                 ) : (
                   <Editor
                     value={editor.content}
-                    onChange={(v) =>
+                    onChange={readOnly ? undefined : (v) =>
                       setEditor((prev) => (prev ? { ...prev, content: v ?? "" } : null))
                     }
                     language={guessMonacoLanguage(editor.path)}
                     theme="vs-dark"
-                    options={{ minimap: { enabled: false }, fontSize: 12, wordWrap: "on" }}
+                    options={{ readOnly, domReadOnly: readOnly, minimap: { enabled: false }, fontSize: 12, wordWrap: "on" }}
                   />
                 )}
               </div>
@@ -1573,6 +1594,7 @@ export const FileManagerView: React.FC = () => {
                           </button>
                           <button
                             type="button"
+                            disabled={readOnly}
                             onClick={async () => {
                               await api.restoreConfigBackup(bk.id);
                               setDiffSnapshot(null);
@@ -1581,7 +1603,7 @@ export const FileManagerView: React.FC = () => {
                               );
                               pushToast("success", translate(lang, "fileManager.restored"));
                             }}
-                            className="np-btn flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md text-[11px]"
+                            className="disabled:opacity-40 disabled:cursor-not-allowed np-btn flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md text-[11px]"
                           >
                             <RotateCcw className="size-3" />
                             <span>{translate(lang, "aiOps.restore")}</span>

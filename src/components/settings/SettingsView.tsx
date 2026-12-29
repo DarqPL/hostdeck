@@ -370,6 +370,26 @@ export const SettingsView: React.FC = () => {
             </label>
           </div>
 
+          <fieldset className="space-y-2 border-t border-border pt-3">
+            <legend className="pr-2 text-sm font-semibold">{t("settings.files")}</legend>
+            <div className="flex flex-wrap gap-4 text-xs">
+              {[false, true].map((readOnly) => (
+                <label key={String(readOnly)} className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="filesAccess"
+                    checked={form.filesReadOnly === readOnly}
+                    onChange={() => setForm({ ...form, filesReadOnly: readOnly })}
+                  />
+                  {t(readOnly ? "files.readOnly" : "files.allowEditing")}
+                </label>
+              ))}
+            </div>
+            <p className="text-xs leading-5 text-muted">
+              {t(form.filesReadOnly ? "files.readOnlyHint" : "files.editHint")}
+            </p>
+          </fieldset>
+
           <div className="flex justify-end">
             <button
               type="submit"

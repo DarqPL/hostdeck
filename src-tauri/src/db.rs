@@ -266,6 +266,14 @@ impl Database {
         if !has_snippet_setting {
             conn.execute("ALTER TABLE app_settings ADD COLUMN run_snippets_directly INTEGER NOT NULL DEFAULT 0", [])?;
         }
+        let has_files_read_only: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_settings') WHERE name = 'files_read_only')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_files_read_only {
+            conn.execute("ALTER TABLE app_settings ADD COLUMN files_read_only INTEGER NOT NULL DEFAULT 0", [])?;
+        }
 
         let db = Self {
             conn: Mutex::new(conn),
@@ -1598,7 +1606,7 @@ impl Database {
         let row: Option<AppSettings> = conn
             .query_row(
                 "SELECT auto_lock_mins, default_monitor_interval_secs, terminal_font_size,
-                        default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly
+                        default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, files_read_only
                  FROM app_settings WHERE id = 1",
                 [],
                 |r| {
@@ -1611,11 +1619,22 @@ impl Database {
                         minimize_to_tray: r.get::<_, i64>(5).unwrap_or(0) != 0,
                         auto_connect_on_unlock: r.get(6)?,
                         run_snippets_directly: r.get(7)?,
+                        files_read_only: r.get(8)?,
                     })
                 },
             )
             .optional()?;
         Ok(row.unwrap_or_default())
+    }
+
+    pub fn require_file_editing(&self) -> AppResult<()> {
+        if self.get_app_settings()?.files_read_only {
+            return Err(AppError::Localized {
+                key: "files.readOnlyError",
+                values: serde_json::json!({}),
+            });
+        }
+        Ok(())
     }
 
     pub fn save_app_settings(&self, settings: &AppSettings) -> AppResult<AppSettings> {
@@ -1628,11 +1647,12 @@ impl Database {
             minimize_to_tray: settings.minimize_to_tray,
             auto_connect_on_unlock: settings.auto_connect_on_unlock,
             run_snippets_directly: settings.run_snippets_directly,
+            files_read_only: settings.files_read_only,
         };
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.execute(
-            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, files_read_only)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 auto_lock_mins = excluded.auto_lock_mins,
                 default_monitor_interval_secs = excluded.default_monitor_interval_secs,
@@ -1641,7 +1661,8 @@ impl Database {
                 confirm_dangerous_commands = excluded.confirm_dangerous_commands,
                 minimize_to_tray = excluded.minimize_to_tray,
                 auto_connect_on_unlock = excluded.auto_connect_on_unlock,
-                run_snippets_directly = excluded.run_snippets_directly",
+                run_snippets_directly = excluded.run_snippets_directly,
+                files_read_only = excluded.files_read_only",
             params![
                 clamped.auto_lock_mins,
                 clamped.default_monitor_interval_secs,
@@ -1650,7 +1671,8 @@ impl Database {
                 if clamped.confirm_dangerous_commands { 1i64 } else { 0i64 },
                 clamped.minimize_to_tray,
                 clamped.auto_connect_on_unlock,
-                clamped.run_snippets_directly
+                clamped.run_snippets_directly,
+                clamped.files_read_only
             ],
         )?;
         Ok(clamped)

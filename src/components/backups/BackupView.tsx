@@ -127,7 +127,7 @@ export const BackupView: React.FC = () => {
       const bytes = await api.sftpDownloadFile(server.id, run.archivePath, localPath);
       pushToast("success", `${baseName} (${formatBytes(bytes)})`);
     } catch (err) {
-      pushToast("error", extractErrorMessage(err));
+      pushToast("error", extractErrorMessage(err, (key, values) => translate(lang, key, values)));
     }
   };
 

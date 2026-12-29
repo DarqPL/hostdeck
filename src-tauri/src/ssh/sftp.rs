@@ -151,6 +151,8 @@ pub async fn write_text_file_with_backup(
     content: &str,
     backup_note: &str,
 ) -> AppResult<WriteFileResult> {
+    // Shared by the Files editor, snapshot restore, Nginx and MCP.
+    db.require_file_editing()?;
     let sftp = open_sftp_session(pool, server_id).await?;
 
     // Config Time-Machine: snapshot previous remote content before overwriting
@@ -394,6 +396,7 @@ pub async fn upload_path(
 
 pub async fn download_file(
     pool: &SshPool,
+    db: &Database,
     server_id: &str,
     remote_path: &str,
     local_path: &str,
@@ -403,7 +406,20 @@ pub async fn download_file(
         .open(remote_path)
         .await
         .map_err(|e| AppError::Sftp(format!("Cannot open remote file {remote_path}: {e}")))?;
-    let mut local = tokio::fs::File::create(Path::new(local_path)).await?;
+    let mut local = if db.get_app_settings()?.files_read_only {
+        tokio::fs::File::create_new(local_path).await.map_err(|err| {
+            if err.kind() == std::io::ErrorKind::AlreadyExists {
+                AppError::Localized {
+                    key: "files.chooseNewPath",
+                    values: serde_json::json!({}),
+                }
+            } else {
+                err.into()
+            }
+        })?
+    } else {
+        tokio::fs::File::create(local_path).await?
+    };
 
     let mut buf = vec![0u8; 64 * 1024];
     let mut total: u64 = 0;

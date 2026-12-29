@@ -958,6 +958,26 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "fileManager.binaryFile": { vi: "Tệp nhị phân", en: "Binary file" },
   "fileManager.openAsText": { vi: "Mở dạng chữ", en: "Open as text" },
   "fileManager.modified": { vi: "Chưa lưu", en: "Modified" },
+  "settings.files": { vi: "Tệp", en: "Files" },
+  "files.readOnly": { vi: "Chỉ đọc", en: "Read-only" },
+  "files.allowEditing": { vi: "Cho phép chỉnh sửa", en: "Allow editing" },
+  "files.editHint": {
+    vi: "Cho phép sửa tệp cục bộ và từ xa. Khi lưu tệp từ xa, Hostdeck lưu nội dung cũ trên máy này ở dạng không mã hóa.",
+    en: "Edit local and remote files. When you save a remote file, Hostdeck stores its previous contents unencrypted on this device.",
+  },
+  "files.readOnlyHint": {
+    vi: "Chỉ xem tệp và tải về với tên mới. Chặn tải lên, thay đổi tệp và khôi phục phiên bản, kể cả ghi qua SFTP từ Nginx và MCP. Lệnh terminal vẫn hoạt động và lịch sử cũ vẫn được giữ.",
+    en: "View files and download new copies. Blocks uploads, changes and restores, including SFTP writes from Nginx and MCP. Terminal commands and existing history are unaffected.",
+  },
+  "files.readOnlyError": {
+    vi: "Tệp đang ở chế độ chỉ đọc. Để cho phép chỉnh sửa, vào Cài đặt → Tệp.",
+    en: "Files are read-only. Enable editing in Settings → Files to make changes.",
+  },
+  "files.chooseNewPath": {
+    vi: "Chế độ chỉ đọc không cho phép ghi đè tệp. Hãy chọn tên khác.",
+    en: "Read-only mode prevents overwriting files. Choose a new filename.",
+  },
+  "files.empty": { vi: "Thư mục trống", en: "Empty folder" },
   "fileManager.noSnapshotsYet": {
     vi: "Chưa có bản sao lưu.",
     en: "No snapshots yet.",

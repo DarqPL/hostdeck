@@ -834,6 +834,7 @@ export interface AgentStatus {
 // --- Phase 5: Settings, Storage Maintenance & Encrypted Vault Portability ---
 
 export interface AppSettings {
+  filesReadOnly: boolean;
   autoConnectOnUnlock: boolean;
   runSnippetsDirectly: boolean;
   autoLockMins: number;

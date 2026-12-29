@@ -426,9 +426,19 @@ mod integration_tests {
         std::fs::write(&source, b"drive transfer").unwrap();
         sftp::upload_path(&pool, &server_id, source.to_str().unwrap(), "/tmp")
             .await.expect("upload from local directory");
-        sftp::download_file(&pool, &server_id, &format!("/tmp/{filename}"), destination.to_str().unwrap())
+        let mut settings = db.get_app_settings().unwrap();
+        assert!(!settings.files_read_only);
+        settings.files_read_only = true;
+        db.save_app_settings(&settings).unwrap();
+        assert!(db.require_file_editing().is_err());
+        let remote = format!("/tmp/{filename}");
+        let local = destination.to_str().unwrap();
+        sftp::download_file(&pool, &db, &server_id, &remote, local)
             .await.expect("download to local directory");
         assert_eq!(std::fs::read(&destination).unwrap(), b"drive transfer");
+        std::fs::write(&destination, b"keep this").unwrap();
+        assert!(sftp::download_file(&pool, &db, &server_id, &remote, local).await.is_err());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"keep this");
         std::fs::remove_file(source).unwrap();
         std::fs::remove_file(destination).unwrap();
 
@@ -438,6 +448,15 @@ mod integration_tests {
         assert!(orig.contains("worker_processes auto;"));
 
         let updated = orig.replace("worker_connections 2048;", "worker_connections 4096;");
+        let path = "/etc/nginx/nginx.conf";
+        let blocked = sftp::write_text_file_with_backup(
+            &pool, &db, &server_id, path, &updated, "blocked edit",
+        ).await;
+        assert!(matches!(blocked, Err(crate::error::AppError::Localized { key: "files.readOnlyError", .. })));
+        assert_eq!(sftp::read_text_file(&pool, &server_id, path).await.unwrap(), orig);
+        assert!(db.list_config_backups(&server_id, Some(path)).unwrap().is_empty());
+        settings.files_read_only = false;
+        db.save_app_settings(&settings).unwrap();
         let write_res = sftp::write_text_file_with_backup(
             &pool,
             &db,
@@ -785,6 +804,7 @@ mod integration_tests {
                 minimize_to_tray: false,
                 auto_connect_on_unlock: true,
                 run_snippets_directly: true,
+                files_read_only: false,
             })
             .expect("save app settings");
         assert!(db.get_app_settings().unwrap().run_snippets_directly);
