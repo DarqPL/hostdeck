@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod updates;
 pub mod ai_ops;
 pub mod alerts;
 pub mod backup;
