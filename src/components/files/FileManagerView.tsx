@@ -768,7 +768,6 @@ export const FileManagerView: React.FC = () => {
       {/* Top Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          {readOnlyBadge}
           <button
             type="button"
             disabled={managementBlocked}
@@ -793,7 +792,7 @@ export const FileManagerView: React.FC = () => {
             type="button"
             onClick={() => selectedRemote && void downloadRemoteEntry(selectedRemote, null)}
             disabled={!selectedRemote || selectedRemote.isDir}
-            className="np-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium disabled:opacity-40"
+            className="np-btn inline-flex h-8 cursor-pointer disabled:cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium disabled:opacity-40"
           >
             <Download className="size-3.5 text-muted" />
             <span>{t("sftp.download")}</span>
@@ -854,6 +853,8 @@ export const FileManagerView: React.FC = () => {
             />
             <span>{t("sftp.showHidden")}</span>
           </label>
+
+          {readOnlyBadge}
         </div>
 
         {selectedRemote && (
@@ -981,7 +982,7 @@ export const FileManagerView: React.FC = () => {
                         sel ? "bg-secondary text-foreground" : "text-foreground hover:bg-surface-hover"
                       }`}
                     >
-                      <td className="max-w-[240px] truncate py-1.5 pl-3.5 pr-2">
+                      <td className="max-w-60 truncate py-1.5 pl-3.5 pr-2">
                         <span className="inline-flex items-center gap-2">
                           {isOpening ? (
                             <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
@@ -1151,7 +1152,7 @@ export const FileManagerView: React.FC = () => {
                         sel ? "bg-secondary text-foreground" : "text-foreground hover:bg-surface-hover"
                       }`}
                     >
-                      <td className="max-w-[220px] truncate py-1.5 pl-3.5 pr-2">
+                      <td className="max-w-55 truncate py-1.5 pl-3.5 pr-2">
                         <span className="inline-flex items-center gap-2">
                           {isOpening ? (
                             <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
@@ -1296,7 +1297,7 @@ export const FileManagerView: React.FC = () => {
                       </span>
                     )}
                     {tr.status === "error" && (
-                      <span className="max-w-[200px] truncate text-[11px] text-danger">
+                      <span className="max-w-50 truncate text-[11px] text-danger">
                         {tr.error || "Error"}
                       </span>
                     )}
@@ -1315,14 +1316,14 @@ export const FileManagerView: React.FC = () => {
       {internalDrag?.active && (
         <div
           style={{ left: internalDrag.x + 12, top: internalDrag.y + 12 }}
-          className="pointer-events-none fixed z-[80] flex items-center gap-1.5 rounded-lg border border-primary/40 bg-surface-overlay px-2.5 py-1 text-xs font-medium text-foreground shadow-popover"
+          className="pointer-events-none fixed z-80 flex items-center gap-1.5 rounded-lg border border-primary/40 bg-surface-overlay px-2.5 py-1 text-xs font-medium text-foreground shadow-popover"
         >
           {internalDrag.kind === "local" ? (
             <Upload className="size-3.5 text-primary" />
           ) : (
             <Download className="size-3.5 text-primary" />
           )}
-          <span className="max-w-[200px] truncate">{internalDrag.name}</span>
+          <span className="max-w-50 truncate">{internalDrag.name}</span>
         </div>
       )}
 
@@ -1466,7 +1467,7 @@ export const FileManagerView: React.FC = () => {
                 </button>
               </div>
             </div>
-            <div className="flex min-h-[260px] flex-1 items-center justify-center overflow-auto bg-[#0d1117] p-6">
+            <div className="flex min-h-65 flex-1 items-center justify-center overflow-auto bg-[#0d1117] p-6">
               <img
                 src={imagePreview.dataUrl}
                 alt={imagePreview.name}

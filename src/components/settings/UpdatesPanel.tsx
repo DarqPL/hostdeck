@@ -94,7 +94,7 @@ export function UpdatesPanel() {
         </>}
       </div>
       {activity && <dialog ref={dialog} aria-labelledby="update-title" aria-describedby="update-risk update-advice"
-        className="m-auto w-[440px] rounded-xl border border-border bg-surface p-5 text-inherit backdrop:bg-black/60"
+        className="m-auto w-110 rounded-xl border border-border bg-surface p-5 text-inherit backdrop:bg-black/60"
         onCancel={(event) => { event.preventDefault(); if (!busy) setActivity(null); }}>
         <h3 id="update-title" className="font-semibold">{t("updates.confirm")}</h3>
         {changed && <p role="alert" className="mt-3 text-sm font-semibold">{t("updates.changed")}</p>}
