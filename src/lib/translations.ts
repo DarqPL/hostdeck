@@ -963,16 +963,16 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "files.contentReadOnly": { vi: "Chỉ đọc nội dung", en: "Content read-only" },
   "files.fullPermission": { vi: "Toàn quyền", en: "Full permission" },
   "files.editHint": {
-    vi: "Cho phép mọi thao tác, kể cả sửa và khôi phục tệp. Khi lưu tệp từ xa, Hostdeck lưu nội dung cũ trên máy này mà không mã hóa.",
-    en: "Allow all actions, including editing and restoring files. Saving a remote edit stores the previous contents unencrypted on this device.",
+    vi: "Cho phép mọi thao tác, kể cả sửa và khôi phục tệp.",
+    en: "Allow all actions, including editing and restoring files.",
   },
   "files.readOnlyHint": {
-    vi: "Chỉ xem và tải bản sao mới. Không thể tải lên, tạo, đổi tên, xóa hoặc chỉnh sửa tệp.",
-    en: "View files and download new copies. Uploads, creation, renaming, deletion and editing are disabled.",
+    vi: "Chỉ xem và tải bản sao mới.",
+    en: "View files and download new copies.",
   },
   "files.contentReadOnlyHint": {
-    vi: "Cho phép tải tệp mới lên, tạo thư mục, đổi tên và xóa. Không thể sửa nội dung, ghi đè hoặc khôi phục tệp.",
-    en: "Also allow uploading new files, creating folders, renaming and deleting. Editing, overwriting and restoring files are blocked.",
+    vi: "Cho phép tải tệp mới lên, tạo thư mục, đổi tên và xóa.",
+    en: "Also allow uploading new files, creating folders, renaming and deleting.",
   },
   "files.managementError": {
     vi: "Để quản lý tệp, hãy đổi chế độ trong Cài đặt → Tệp.",

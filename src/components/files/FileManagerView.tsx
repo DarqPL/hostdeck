@@ -756,11 +756,6 @@ export const FileManagerView: React.FC = () => {
     (e) => showHidden || !e.name.startsWith(".")
   );
   const remoteSegments = remotePath.split("/").filter(Boolean);
-  const readOnlyBadge = readOnly && (
-    <span className="shrink-0 rounded bg-warning-bg px-2 py-1 text-xs font-medium text-warning" title={t("files.readOnlyError")}>
-      {t(managementBlocked ? "files.everythingReadOnly" : "files.contentReadOnly")}
-    </span>
-  );
   const activeCount = transfers.filter((tr) => tr.status === "active").length;
 
   return (
@@ -853,8 +848,6 @@ export const FileManagerView: React.FC = () => {
             />
             <span>{t("sftp.showHidden")}</span>
           </label>
-
-          {readOnlyBadge}
         </div>
 
         {selectedRemote && (
@@ -1488,7 +1481,6 @@ export const FileManagerView: React.FC = () => {
                 <span className="truncate font-mono-code text-xs text-foreground">
                   {editor.path}
                 </span>
-                {readOnlyBadge}
                 {editor.content !== editor.original && (
                   <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[10px] font-medium text-warning">
                     {translate(lang, "fileManager.modified")}
