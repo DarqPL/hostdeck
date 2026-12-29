@@ -195,6 +195,20 @@ cargo build --release --features tauri/custom-protocol --bin nodepilot
 
 The compiled executable is at `src-tauri/target/release/nodepilot.exe`. For Windows installers (`.msi` / NSIS), run `npm run tauri:build`.
 
+### Windows in-app updates
+
+Tagged MSI and NSIS builds offer signed updates in Settings. Portable and unsigned local builds keep the manual release link. Users of older builds must install an updater-enabled release once. Downloading leaves sessions running. Installation closes Hostdeck, so save edits and finish commands and transfers before confirming. Choosing **Later** keeps the download in memory until Hostdeck exits.
+
+Before the first tagged build, generate a signing key once outside the repository with `npm run tauri -- signer generate -w "$HOME/hostdeck.key"` in PowerShell. Back up the key and password securely. In GitHub Actions settings, configure the following values.
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `TAURI_UPDATER_PUBLIC_KEY` | Contents of `hostdeck.key.pub` |
+| Secret | `TAURI_SIGNING_PRIVATE_KEY` | Contents of `hostdeck.key` |
+| Secret | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Signing key password |
+
+The release workflow embeds the public key and the repository’s `releases/latest/download/version.json` URL. Keep the same signing key for subsequent releases. Before rollout, test an upgrade between two signed versions for each installer format and verify that **Later** leaves an active SSH session connected.
+
 ---
 
 ## Author
