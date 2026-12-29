@@ -1,19 +1,17 @@
+import { FilesPanel } from "./FilesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { translate } from "../../lib/translations";
 import React, { useCallback, useEffect, useState } from "react";
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   Lock,
-  KeyRound,
   Download,
   Upload,
-  Database,
   Trash2,
   Save,
   RefreshCw,
   Loader2,
   CheckCircle2,
-  Sliders,
   HardDrive,
   Sun,
   Moon,
@@ -34,7 +32,8 @@ export const SettingsView: React.FC = () => {
   const { appSettings, setAppSettings, theme, setTheme, refreshAll, pushToast } = useAppStore();
   const { t, lang, setLang } = useT();
 
-  const [form, setForm] = useState<AppSettings>(appSettings);
+  const [draft, setForm] = useState<AppSettings | null>(null);
+  const form = draft ?? appSettings;
   const [savingPrefs, setSavingPrefs] = useState(false);
 
   const [curPass, setCurPass] = useState("");
@@ -55,10 +54,6 @@ export const SettingsView: React.FC = () => {
   const [loadingStats, setLoadingStats] = useState(false);
   const [pruning, setPruning] = useState<string | null>(null);
 
-  useEffect(() => {
-    setForm(appSettings);
-  }, [appSettings]);
-
   const loadStats = useCallback(async () => {
     setLoadingStats(true);
     try {
@@ -75,12 +70,12 @@ export const SettingsView: React.FC = () => {
     void loadStats();
   }, [loadStats]);
 
-  const handleSavePreferences = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const savePreferences = async (settings: AppSettings, panel: "general" | "files") => {
     setSavingPrefs(true);
     try {
-      const saved = await api.settingsSave(form);
+      const saved = await api.settingsSave(settings);
       setAppSettings(saved);
+      if (panel === "general") setForm(null);
       pushToast("success", translate(lang, "settings.saved"));
     } catch (err) {
       pushToast("error", extractErrorMessage(err));
@@ -211,13 +206,13 @@ export const SettingsView: React.FC = () => {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {/* General Preferences */}
         <form
-          onSubmit={(e) => void handleSavePreferences(e)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void savePreferences({ ...form, fileAccess: appSettings.fileAccess }, "general");
+          }}
           className="rounded-xl border border-border bg-surface p-4 space-y-4"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Sliders className="size-3.5 text-muted" />
-            {t("set.preferences")}
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.preferences")}</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -348,18 +343,6 @@ export const SettingsView: React.FC = () => {
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
               <input
                 type="checkbox"
-                checked={form.confirmDangerousCommands}
-                onChange={(e) =>
-                  setForm({ ...form, confirmDangerousCommands: e.target.checked })
-                }
-                className="rounded"
-              />
-              {translate(lang, "settings.confirmDestructiveActions")}
-            </label>
-
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
-              <input
-                type="checkbox"
                 checked={!!form.minimizeToTray}
                 onChange={(e) =>
                   setForm({ ...form, minimizeToTray: e.target.checked })
@@ -387,10 +370,7 @@ export const SettingsView: React.FC = () => {
           onSubmit={(e) => void handleChangeMasterPassword(e)}
           className="rounded-xl border border-border bg-surface p-4 space-y-3"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <KeyRound className="size-3.5 text-muted" />
-            {t("set.changePass")}
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.changePass")}</h2>
 
           <div>
             <label className="mb-1 block text-xs text-muted">
@@ -453,10 +433,7 @@ export const SettingsView: React.FC = () => {
           onSubmit={(e) => void handleExportVault(e)}
           className="rounded-xl border border-border bg-surface p-4 space-y-3"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Download className="size-3.5 text-muted" />
-            {t("set.exportVault")} (.npvault)
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.exportVault")} (.npvault)</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -512,10 +489,7 @@ export const SettingsView: React.FC = () => {
           onSubmit={(e) => void handleImportVault(e)}
           className="rounded-xl border border-border bg-surface p-4 space-y-3"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Upload className="size-3.5 text-muted" />
-            {t("set.importVault")} (.npvault)
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.importVault")} (.npvault)</h2>
 
           <div>
             <label className="mb-1 block text-xs text-muted">
@@ -549,13 +523,17 @@ export const SettingsView: React.FC = () => {
         </form>
       </div>
 
+      <FilesPanel
+        key={appSettings.fileAccess}
+        access={appSettings.fileAccess}
+        saving={savingPrefs}
+        onSave={(fileAccess) => void savePreferences({ ...appSettings, fileAccess }, "files")}
+      />
+
       {/* Local Storage */}
       <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Database className="size-3.5 text-muted" />
-            {t("set.localDb")}
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.localDb")}</h2>
           <button
             type="button"
             onClick={() => void loadStats()}

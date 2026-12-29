@@ -16,6 +16,15 @@ use crate::vault::{
 
 pub const NPVAULT_FORMAT: &str = "nodepilot-vault-v1";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[repr(i64)]
+pub enum FileAccess {
+    Full = 0,
+    ReadOnly = 1,
+    ContentReadOnly = 2,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -23,13 +32,13 @@ pub struct AppSettings {
     pub default_monitor_interval_secs: u32,
     pub terminal_font_size: u32,
     pub default_ssh_timeout_secs: u32,
-    pub confirm_dangerous_commands: bool,
     #[serde(default)]
     pub minimize_to_tray: bool,
     #[serde(default)]
     pub auto_connect_on_unlock: bool,
     #[serde(default)]
     pub run_snippets_directly: bool,
+    pub file_access: FileAccess,
 }
 
 impl Default for AppSettings {
@@ -39,10 +48,10 @@ impl Default for AppSettings {
             default_monitor_interval_secs: 3,
             terminal_font_size: 13,
             default_ssh_timeout_secs: 15,
-            confirm_dangerous_commands: true,
             minimize_to_tray: false,
             auto_connect_on_unlock: false,
             run_snippets_directly: false,
+            file_access: FileAccess::Full,
         }
     }
 }

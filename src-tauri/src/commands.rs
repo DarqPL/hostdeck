@@ -578,7 +578,7 @@ pub async fn sftp_upload_path(
 ) -> AppResult<sftp::UploadPathResult> {
     let _ = state.vault.get_key()?;
     let _transfer = updates.track_transfer();
-    let res = sftp::upload_path(&state.ssh_pool, &server_id, &local_path, &remote_dir).await?;
+    let res = sftp::upload_path(&state.ssh_pool, &state.db, &server_id, &local_path, &remote_dir).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.upload",
@@ -628,6 +628,7 @@ pub async fn sftp_mkdir(
     path: String,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
+    state.db.require_file_management()?;
     sftp::mkdir(&state.ssh_pool, &server_id, &path).await?;
     state
         .db
@@ -643,7 +644,7 @@ pub async fn sftp_rename(
     new_path: String,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
-    sftp::rename(&state.ssh_pool, &server_id, &old_path, &new_path).await?;
+    sftp::rename(&state.ssh_pool, &state.db, &server_id, &old_path, &new_path).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.rename",
@@ -662,6 +663,7 @@ pub async fn sftp_delete(
     is_dir: bool,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
+    state.db.require_file_management()?;
     sftp::delete_entry(&state.ssh_pool, &server_id, &path, is_dir).await?;
     state.db.log_audit(
         Some(&server_id),
@@ -681,6 +683,7 @@ pub async fn sftp_chmod(
     mode_octal: String,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
+    state.db.require_file_editing()?;
     sftp::chmod(&state.ssh_pool, &server_id, &path, &mode_octal).await?;
     state.db.log_audit(
         Some(&server_id),
@@ -702,7 +705,7 @@ pub async fn sftp_upload_file(
 ) -> AppResult<u64> {
     let _ = state.vault.get_key()?;
     let _transfer = updates.track_transfer();
-    let bytes = sftp::upload_file(&state.ssh_pool, &server_id, &local_path, &remote_path).await?;
+    let bytes = sftp::upload_file(&state.ssh_pool, &state.db, &server_id, &local_path, &remote_path).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.upload",
@@ -723,7 +726,7 @@ pub async fn sftp_download_file(
 ) -> AppResult<u64> {
     let _ = state.vault.get_key()?;
     let _transfer = updates.track_transfer();
-    let bytes = sftp::download_file(&state.ssh_pool, &server_id, &remote_path, &local_path).await?;
+    let bytes = sftp::download_file(&state.ssh_pool, &state.db, &server_id, &remote_path, &local_path).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.download",
@@ -2704,6 +2707,7 @@ pub async fn local_write_file(
     content: String,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
+    state.db.require_file_editing()?;
     tokio::fs::write(std::path::Path::new(&path), content.as_bytes()).await?;
     Ok(())
 }
@@ -2729,6 +2733,7 @@ pub async fn local_read_file_base64(
 #[tauri::command]
 pub async fn local_open_path(state: State<'_, AppState>, path: String) -> AppResult<()> {
     let _ = state.vault.get_key()?;
+    state.db.require_file_editing()?;
     let p = std::path::Path::new(&path);
     if !p.exists() {
         return Err(AppError::InvalidInput(format!("File not found: {path}")));

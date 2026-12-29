@@ -122,7 +122,6 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "status.latency": { vi: "Ping", en: "Ping" },
   "status.sshConnected": { vi: "Online", en: "Online" },
   "status.disconnected": { vi: "Offline", en: "Offline" },
-  "status.autoLock": { vi: "Tự khóa", en: "Lock" },
   "status.off": { vi: "Tắt", en: "Off" },
 
   // VaultGate
@@ -958,6 +957,36 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "fileManager.binaryFile": { vi: "Tệp nhị phân", en: "Binary file" },
   "fileManager.openAsText": { vi: "Mở dạng chữ", en: "Open as text" },
   "fileManager.modified": { vi: "Chưa lưu", en: "Modified" },
+  "settings.files": { vi: "Tệp", en: "Files" },
+  "files.readOnly": { vi: "Chỉ đọc", en: "Read-only" },
+  "files.everythingReadOnly": { vi: "Chỉ đọc tất cả", en: "Everything read-only" },
+  "files.contentReadOnly": { vi: "Chỉ đọc nội dung", en: "Content read-only" },
+  "files.fullPermission": { vi: "Toàn quyền", en: "Full permission" },
+  "files.editHint": {
+    vi: "Cho phép mọi thao tác, kể cả sửa và khôi phục tệp.",
+    en: "Allow all actions, including editing and restoring files.",
+  },
+  "files.readOnlyHint": {
+    vi: "Chỉ xem và tải bản sao mới.",
+    en: "View files and download new copies.",
+  },
+  "files.contentReadOnlyHint": {
+    vi: "Cho phép tải tệp mới lên, tạo thư mục, đổi tên và xóa.",
+    en: "Also allow uploading new files, creating folders, renaming and deleting.",
+  },
+  "files.managementError": {
+    vi: "Để quản lý tệp, hãy đổi chế độ trong Cài đặt → Tệp.",
+    en: "To manage files, change the access mode in Settings → Files.",
+  },
+  "files.readOnlyError": {
+    vi: "Nội dung tệp chỉ được đọc. Chọn Toàn quyền trong Cài đặt → Tệp để chỉnh sửa.",
+    en: "File contents are read-only. Select Full permission in Settings → Files to edit them.",
+  },
+  "files.chooseNewPath": {
+    vi: "Chế độ chỉ đọc không cho phép ghi đè tệp. Hãy chọn tên khác.",
+    en: "Read-only mode prevents overwriting files. Choose a new filename.",
+  },
+  "files.empty": { vi: "Thư mục trống", en: "Empty folder" },
   "fileManager.noSnapshotsYet": {
     vi: "Chưa có bản sao lưu.",
     en: "No snapshots yet.",
@@ -1187,7 +1216,6 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Không tìm thấy kết quả phù hợp.",
     en: "No matching servers or commands.",
   },
-  "statusBar.m": { vi: "p", en: "m" },
   "windowTitlebar.ipsHiddenClickToShow": {
     vi: "Đang ẩn IP (bấm để hiện)",
     en: "IPs hidden (click to show)",
@@ -1567,10 +1595,6 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "settings.autoConnectOnUnlock": {
     vi: "Tự động kết nối lần lượt các máy chủ đã lưu khi mở khóa kho",
     en: "Connect to saved servers one by one after unlocking the vault",
-  },
-  "settings.confirmDestructiveActions": {
-    vi: "Hỏi lại trước khi xóa / dọn rác",
-    en: "Confirm destructive actions",
   },
   "settings.minimizeToSystemTrayOnCloseKeepsMcp": {
     vi: "Thu gọn xuống khay hệ thống khi bấm X (giữ MCP Server & SSH Tunnel chạy nền)",

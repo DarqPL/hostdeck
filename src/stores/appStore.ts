@@ -174,12 +174,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   hostKeyPrompt: null,
   appSettings: {
     autoConnectOnUnlock: false,
+    fileAccess: "readOnly",
     runSnippetsDirectly: false,
     autoLockMins: 15,
     defaultMonitorIntervalSecs: 3,
     terminalFontSize: 13,
     defaultSshTimeoutSecs: 15,
-    confirmDangerousCommands: true,
   },
   lang: (() => {
     try {

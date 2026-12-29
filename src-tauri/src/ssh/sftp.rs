@@ -3,13 +3,14 @@ use std::time::UNIX_EPOCH;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::FileAttributes;
+use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::db::Database;
 use crate::error::{AppError, AppResult};
 use crate::models::{SftpEntry, WriteFileResult};
+use crate::modules::vault_ops::FileAccess;
 use crate::ssh::pool::SshPool;
 
 const MAX_EDITOR_FILE_BYTES: u64 = 5 * 1024 * 1024; // 5 MB text editor safety cap
@@ -151,6 +152,8 @@ pub async fn write_text_file_with_backup(
     content: &str,
     backup_note: &str,
 ) -> AppResult<WriteFileResult> {
+    // Shared by the Files editor, snapshot restore, Nginx and MCP.
+    db.require_file_editing()?;
     let sftp = open_sftp_session(pool, server_id).await?;
 
     // Config Time-Machine: snapshot previous remote content before overwriting
@@ -184,8 +187,23 @@ pub async fn mkdir(pool: &SshPool, server_id: &str, path: &str) -> AppResult<()>
     Ok(())
 }
 
-pub async fn rename(pool: &SshPool, server_id: &str, old_path: &str, new_path: &str) -> AppResult<()> {
+pub async fn rename(
+    pool: &SshPool,
+    db: &Database,
+    server_id: &str,
+    old_path: &str,
+    new_path: &str,
+) -> AppResult<()> {
+    let access = db.require_file_management()?;
     let sftp = open_sftp_session(pool, server_id).await?;
+    if access != FileAccess::Full
+        && sftp.try_exists(new_path).await.map_err(|e| AppError::Sftp(e.to_string()))?
+    {
+        return Err(AppError::Localized {
+            key: "files.chooseNewPath",
+            values: serde_json::json!({}),
+        });
+    }
     sftp.rename(old_path, new_path)
         .await
         .map_err(|e| AppError::Sftp(format!("Failed to rename {old_path} -> {new_path}: {e}")))?;
@@ -257,43 +275,33 @@ pub async fn chmod(pool: &SshPool, server_id: &str, path: &str, mode_octal: &str
 
 pub async fn upload_file(
     pool: &SshPool,
+    db: &Database,
     server_id: &str,
     local_path: &str,
     remote_path: &str,
 ) -> AppResult<u64> {
-    let mut local = tokio::fs::File::open(Path::new(local_path)).await?;
+    let access = db.require_file_management()?;
     let sftp = open_sftp_session(pool, server_id).await?;
-    let mut remote = sftp
-        .create(remote_path)
-        .await
-        .map_err(|e| AppError::Sftp(format!("Cannot create remote file {remote_path}: {e}")))?;
-
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut total: u64 = 0;
-    loop {
-        let n = local.read(&mut buf).await?;
-        if n == 0 {
-            break;
-        }
-        remote
-            .write_all(&buf[..n])
-            .await
-            .map_err(|e| AppError::Sftp(format!("Remote write failed: {e}")))?;
-        total += n as u64;
-    }
-    let _ = remote.close().await;
+    let result = upload_single_on_session(&sftp, Path::new(local_path), remote_path, access).await;
     let _ = sftp.close().await;
-    Ok(total)
+    result
 }
 
 async fn upload_single_on_session(
     sftp: &SftpSession,
     local_path: &Path,
     remote_path: &str,
+    access: FileAccess,
 ) -> AppResult<u64> {
     let mut local = tokio::fs::File::open(local_path).await?;
+    // Content read-only must never truncate an existing file, even during concurrent uploads.
+    let disposition = if access == FileAccess::Full {
+        OpenFlags::TRUNCATE
+    } else {
+        OpenFlags::EXCLUDE
+    };
     let mut remote = sftp
-        .create(remote_path)
+        .open_with_flags(remote_path, OpenFlags::WRITE | OpenFlags::CREATE | disposition)
         .await
         .map_err(|e| AppError::Sftp(format!("Cannot create remote file {remote_path}: {e}")))?;
 
@@ -318,6 +326,7 @@ fn upload_dir_recursive<'a>(
     sftp: &'a SftpSession,
     local_dir: &'a Path,
     remote_dir: &'a str,
+    access: FileAccess,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<(u32, u64)>> + Send + 'a>> {
     Box::pin(async move {
         let _ = sftp.create_dir(remote_dir).await;
@@ -336,11 +345,11 @@ fn upload_dir_recursive<'a>(
             let child_remote = format!("{base}/{name}");
             let meta = entry.metadata().await?;
             if meta.is_dir() {
-                let (fc, tb) = upload_dir_recursive(sftp, &child_local, &child_remote).await?;
+                let (fc, tb) = upload_dir_recursive(sftp, &child_local, &child_remote, access).await?;
                 files_count += fc;
                 total_bytes += tb;
             } else if meta.is_file() {
-                let n = upload_single_on_session(sftp, &child_local, &child_remote).await?;
+                let n = upload_single_on_session(sftp, &child_local, &child_remote, access).await?;
                 files_count += 1;
                 total_bytes += n;
             }
@@ -351,10 +360,12 @@ fn upload_dir_recursive<'a>(
 
 pub async fn upload_path(
     pool: &SshPool,
+    db: &Database,
     server_id: &str,
     local_path: &str,
     remote_dir: &str,
 ) -> AppResult<UploadPathResult> {
+    let access = db.require_file_management()?;
     let src = Path::new(local_path);
     let meta = tokio::fs::metadata(src)
         .await
@@ -374,14 +385,14 @@ pub async fn upload_path(
 
     let sftp = open_sftp_session(pool, server_id).await?;
     let res = if meta.is_dir() {
-        let (files_count, total_bytes) = upload_dir_recursive(&sftp, src, &dest).await?;
+        let (files_count, total_bytes) = upload_dir_recursive(&sftp, src, &dest, access).await?;
         Ok(UploadPathResult {
             files_count,
             total_bytes,
             is_dir: true,
         })
     } else {
-        let total_bytes = upload_single_on_session(&sftp, src, &dest).await?;
+        let total_bytes = upload_single_on_session(&sftp, src, &dest, access).await?;
         Ok(UploadPathResult {
             files_count: 1,
             total_bytes,
@@ -394,6 +405,7 @@ pub async fn upload_path(
 
 pub async fn download_file(
     pool: &SshPool,
+    db: &Database,
     server_id: &str,
     remote_path: &str,
     local_path: &str,
@@ -403,7 +415,20 @@ pub async fn download_file(
         .open(remote_path)
         .await
         .map_err(|e| AppError::Sftp(format!("Cannot open remote file {remote_path}: {e}")))?;
-    let mut local = tokio::fs::File::create(Path::new(local_path)).await?;
+    let mut local = if db.get_app_settings()?.file_access != FileAccess::Full {
+        tokio::fs::File::create_new(local_path).await.map_err(|err| {
+            if err.kind() == std::io::ErrorKind::AlreadyExists {
+                AppError::Localized {
+                    key: "files.chooseNewPath",
+                    values: serde_json::json!({}),
+                }
+            } else {
+                err.into()
+            }
+        })?
+    } else {
+        tokio::fs::File::create(local_path).await?
+    };
 
     let mut buf = vec![0u8; 64 * 1024];
     let mut total: u64 = 0;

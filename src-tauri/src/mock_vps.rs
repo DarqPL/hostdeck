@@ -1556,6 +1556,9 @@ impl russh_sftp::server::Handler for MockSftpHandler {
             let mut vfs = self.state.vfs.lock().unwrap_or_else(|e| e.into_inner());
             if pflags.contains(OpenFlags::CREATE) {
                 let exists = vfs.contains_key(&norm);
+                if exists && pflags.contains(OpenFlags::EXCLUDE) {
+                    return Err(StatusCode::Failure);
+                }
                 if !exists || pflags.contains(OpenFlags::TRUNCATE) {
                     let prev_mode = vfs.get(&norm).map(|n| n.mode).unwrap_or(0o644);
                     vfs.insert(

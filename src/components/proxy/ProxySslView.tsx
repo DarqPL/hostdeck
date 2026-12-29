@@ -49,6 +49,7 @@ function appendIngressRule(rawYaml: string, hostname: string, service: string): 
 }
 
 export const ProxySslView: React.FC = () => {
+  const readOnly = useAppStore((state) => state.appSettings.fileAccess !== "full");
   const { servers, selectedServerId, setHostKeyPrompt, refreshServers, pushToast } =
     useAppStore();
   const { t, lang } = useT();
@@ -1037,6 +1038,7 @@ export const ProxySslView: React.FC = () => {
                         </div>
                         <textarea
                           value={configDraft}
+                          readOnly={readOnly}
                           onChange={(e) => setConfigDraft(e.target.value)}
                           spellCheck={false}
                           className="min-h-full flex-1 resize-none bg-transparent p-3 leading-5 text-[#e6edf3] focus:outline-none"
@@ -1053,11 +1055,12 @@ export const ProxySslView: React.FC = () => {
                         </button>
                         <button
                           onClick={() => void handleSaveAndReload()}
-                          disabled={savingConfig}
+                          disabled={readOnly || savingConfig}
+                          title={readOnly ? t("files.readOnlyError") : undefined}
                           className="np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium"
                         >
                           {savingConfig && <Loader2 className="size-3.5 animate-spin" />}
-                          {t("proxy.saveReload")}
+                          {t(readOnly ? "files.readOnly" : "proxy.saveReload")}
                         </button>
                       </div>
                     </>
