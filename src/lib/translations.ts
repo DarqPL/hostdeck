@@ -122,7 +122,6 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "status.latency": { vi: "Ping", en: "Ping" },
   "status.sshConnected": { vi: "Online", en: "Online" },
   "status.disconnected": { vi: "Offline", en: "Offline" },
-  "status.autoLock": { vi: "Tự khóa", en: "Lock" },
   "status.off": { vi: "Tắt", en: "Off" },
 
   // VaultGate
@@ -975,10 +974,6 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Cho phép tải tệp mới lên, tạo thư mục, đổi tên và xóa. Không thể sửa nội dung, ghi đè hoặc khôi phục tệp.",
     en: "Also allow uploading new files, creating folders, renaming and deleting. Editing, overwriting and restoring files are blocked.",
   },
-  "files.scope": {
-    vi: "Áp dụng cho mục Tệp và thao tác ghi qua SFTP từ Nginx và MCP. Không hạn chế lệnh terminal.",
-    en: "Applies to Files and SFTP writes from Nginx and MCP. Terminal commands are unaffected.",
-  },
   "files.managementError": {
     vi: "Để quản lý tệp, hãy đổi chế độ trong Cài đặt → Tệp.",
     en: "To manage files, change the access mode in Settings → Files.",
@@ -1221,7 +1216,6 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Không tìm thấy kết quả phù hợp.",
     en: "No matching servers or commands.",
   },
-  "statusBar.m": { vi: "p", en: "m" },
   "windowTitlebar.ipsHiddenClickToShow": {
     vi: "Đang ẩn IP (bấm để hiện)",
     en: "IPs hidden (click to show)",

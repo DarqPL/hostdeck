@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderOpen, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import type { FileAccess } from "../../lib/types";
 
@@ -27,10 +27,7 @@ export function FilesPanel({ access, saving, onSave }: FilesPanelProps) {
         onSave(selected);
       }}
     >
-      <h2 id="files-settings" className="flex items-center gap-2 text-xs font-semibold text-foreground">
-        <FolderOpen className="size-3.5 text-muted" />
-        {t("settings.files")}
-      </h2>
+      <h2 id="files-settings" className="text-xs font-semibold">{t("settings.files")}</h2>
       <fieldset aria-labelledby="files-settings" disabled={saving} className="grid gap-2 lg:grid-cols-3">
         {modes.map(([mode, label, hint]) => (
           <label
@@ -54,8 +51,7 @@ export function FilesPanel({ access, saving, onSave }: FilesPanelProps) {
           </label>
         ))}
       </fieldset>
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-xs text-muted">{t("files.scope")}</p>
+      <div className="flex justify-end">
         <button
           type="submit"
           disabled={saving || selected === access}

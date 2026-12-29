@@ -5,16 +5,13 @@ import React, { useCallback, useEffect, useState } from "react";
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   Lock,
-  KeyRound,
   Download,
   Upload,
-  Database,
   Trash2,
   Save,
   RefreshCw,
   Loader2,
   CheckCircle2,
-  Sliders,
   HardDrive,
   Sun,
   Moon,
@@ -206,12 +203,6 @@ export const SettingsView: React.FC = () => {
   return (
     <div className="h-full overflow-y-auto p-4 lg:p-5 space-y-4">
       <UpdatesPanel />
-      <FilesPanel
-        key={appSettings.fileAccess}
-        access={appSettings.fileAccess}
-        saving={savingPrefs}
-        onSave={(fileAccess) => void savePreferences({ ...appSettings, fileAccess }, "files")}
-      />
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {/* General Preferences */}
         <form
@@ -221,10 +212,7 @@ export const SettingsView: React.FC = () => {
           }}
           className="rounded-xl border border-border bg-surface p-4 space-y-4"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Sliders className="size-3.5 text-muted" />
-            {t("set.preferences")}
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.preferences")}</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -394,10 +382,7 @@ export const SettingsView: React.FC = () => {
           onSubmit={(e) => void handleChangeMasterPassword(e)}
           className="rounded-xl border border-border bg-surface p-4 space-y-3"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <KeyRound className="size-3.5 text-muted" />
-            {t("set.changePass")}
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.changePass")}</h2>
 
           <div>
             <label className="mb-1 block text-xs text-muted">
@@ -460,10 +445,7 @@ export const SettingsView: React.FC = () => {
           onSubmit={(e) => void handleExportVault(e)}
           className="rounded-xl border border-border bg-surface p-4 space-y-3"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Download className="size-3.5 text-muted" />
-            {t("set.exportVault")} (.npvault)
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.exportVault")} (.npvault)</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -519,10 +501,7 @@ export const SettingsView: React.FC = () => {
           onSubmit={(e) => void handleImportVault(e)}
           className="rounded-xl border border-border bg-surface p-4 space-y-3"
         >
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Upload className="size-3.5 text-muted" />
-            {t("set.importVault")} (.npvault)
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.importVault")} (.npvault)</h2>
 
           <div>
             <label className="mb-1 block text-xs text-muted">
@@ -556,13 +535,17 @@ export const SettingsView: React.FC = () => {
         </form>
       </div>
 
+      <FilesPanel
+        key={appSettings.fileAccess}
+        access={appSettings.fileAccess}
+        saving={savingPrefs}
+        onSave={(fileAccess) => void savePreferences({ ...appSettings, fileAccess }, "files")}
+      />
+
       {/* Local Storage */}
       <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Database className="size-3.5 text-muted" />
-            {t("set.localDb")}
-          </h2>
+          <h2 className="text-xs font-semibold">{t("set.localDb")}</h2>
           <button
             type="button"
             onClick={() => void loadStats()}
