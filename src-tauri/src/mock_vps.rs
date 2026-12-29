@@ -238,7 +238,7 @@ impl MockTmuxState {
             String::from("__HOSTDECK_TMUX_VERSION__\ntmux 3.4\n__HOSTDECK_TMUX_SESSIONS__\n");
         for session in &self.sessions {
             out.push_str(&format!(
-                "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
+                "{}|~|{}|~|{}|~|{}|~|{}\n",
                 session.id,
                 session.name,
                 session.attached,
@@ -250,7 +250,7 @@ impl MockTmuxState {
         for session in &self.sessions {
             for window in &session.windows {
                 out.push_str(&format!(
-                    "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
+                    "{}|~|{}|~|{}|~|{}|~|{}\n",
                     session.id,
                     window.id,
                     window.index,
@@ -264,7 +264,7 @@ impl MockTmuxState {
             for window in &session.windows {
                 for pane in &window.panes {
                     out.push_str(&format!(
-                        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
+                        "{}|~|{}|~|{}|~|{}|~|{}|~|{}|~|{}|~|{}|~|{}\n",
                         window.id,
                         pane.id,
                         pane.index,
@@ -636,7 +636,7 @@ udp   UNCONN 0      0      0.0.0.0:51820       0.0.0.0:*         users:((\"wireg
                     .iter()
                     .map(|s| {
                         format!(
-                            "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
+                            "{}|~|{}|~|{}|~|{}|~|{}\n",
                             s.id, s.name, s.attached, s.created, s.activity
                         )
                     })
@@ -648,7 +648,7 @@ udp   UNCONN 0      0      0.0.0.0:51820       0.0.0.0:*         users:((\"wireg
                 for session in &state.sessions {
                     for window in &session.windows {
                         out.push_str(&format!(
-                            "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
+                            "{}|~|{}|~|{}|~|{}|~|{}\n",
                             session.id,
                             window.id,
                             window.index,
@@ -665,7 +665,7 @@ udp   UNCONN 0      0      0.0.0.0:51820       0.0.0.0:*         users:((\"wireg
                     for window in &session.windows {
                         for pane in &window.panes {
                             out.push_str(&format!(
-                                "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\n",
+                                "{}|~|{}|~|{}|~|{}|~|{}|~|{}|~|{}|~|{}|~|{}\n",
                                 window.id,
                                 pane.id,
                                 pane.index,

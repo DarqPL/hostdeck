@@ -6,7 +6,9 @@ use crate::error::{AppError, AppResult};
 use crate::modules::{shell_quote, validate_safe_path};
 use crate::ssh::pool::SshPool;
 
-const FIELD_SEP: char = '\u{1f}';
+/// Printable separator: tmux escapes control characters (e.g. 0x1F) in format
+/// output, so a printable sentinel is required to keep fields split reliably.
+const FIELD_SEP: &str = "|~|";
 
 const MISSING_MARKER: &str = "__HOSTDECK_TMUX_MISSING__";
 const VERSION_MARKER: &str = "__HOSTDECK_TMUX_VERSION__";
@@ -25,11 +27,11 @@ const OVERVIEW_COMMAND: &str = concat!(
     "echo __HOSTDECK_TMUX_VERSION__\n",
     "tmux -V\n",
     "echo __HOSTDECK_TMUX_SESSIONS__\n",
-    "tmux list-sessions -F '#{session_id}\u{1f}#{session_name}\u{1f}#{session_attached}\u{1f}#{session_created}\u{1f}#{session_activity}' 2>&1 || true\n",
+    "tmux list-sessions -F '#{session_id}|~|#{session_name}|~|#{session_attached}|~|#{session_created}|~|#{session_activity}' 2>&1 || true\n",
     "echo __HOSTDECK_TMUX_WINDOWS__\n",
-    "tmux list-windows -a -F '#{session_id}\u{1f}#{window_id}\u{1f}#{window_index}\u{1f}#{window_name}\u{1f}#{window_active}' 2>/dev/null || true\n",
+    "tmux list-windows -a -F '#{session_id}|~|#{window_id}|~|#{window_index}|~|#{window_name}|~|#{window_active}' 2>/dev/null || true\n",
     "echo __HOSTDECK_TMUX_PANES__\n",
-    "tmux list-panes -a -F '#{window_id}\u{1f}#{pane_id}\u{1f}#{pane_index}\u{1f}#{pane_title}\u{1f}#{pane_current_command}\u{1f}#{pane_active}\u{1f}#{pane_width}\u{1f}#{pane_height}\u{1f}#{pane_pid}' 2>/dev/null || true\n",
+    "tmux list-panes -a -F '#{window_id}|~|#{pane_id}|~|#{pane_index}|~|#{pane_title}|~|#{pane_current_command}|~|#{pane_active}|~|#{pane_width}|~|#{pane_height}|~|#{pane_pid}' 2>/dev/null || true\n",
 );
 
 const SEND_KEYS_MAX_BYTES: usize = 16 * 1024;
@@ -485,7 +487,7 @@ pub fn validate_session_name(name: &str) -> AppResult<&str> {
 mod tests {
     use super::*;
 
-    const SEP: char = '\u{1f}';
+    const SEP: &str = "|~|";
 
     fn overview_raw() -> String {
         format!(
