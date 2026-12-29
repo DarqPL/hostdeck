@@ -84,14 +84,74 @@ function getImageMime(name: string): string {
 }
 
 const MAX_FOLDER_SIZE_PATHS = 300;
+const FOLDER_SIZE_TTL_MS = 2 * 60 * 1000;
+const LOCAL_SIZE_CONCURRENCY = 3;
+const REMOTE_SIZE_CONCURRENCY = 4;
 
-function sizesToMap(entries: { path: string; size: number | null }[]): Record<string, number | null> {
-  return Object.fromEntries(entries.map((entry) => [entry.path, entry.size]));
+type FolderSizeMap = Record<string, number | null>;
+
+interface CachedFolderSize {
+  size: number | null;
+  at: number;
+}
+
+// Module-level caches survive switching workspace tabs; explicit refresh
+// invalidates entries for the current listing.
+const localSizeCache = new Map<string, CachedFolderSize>();
+const remoteSizeCache = new Map<string, CachedFolderSize>();
+
+async function fetchLocalFolderSize(path: string): Promise<number | null> {
+  const entries = await api.localDirSizes([path]);
+  return entries[0]?.size ?? null;
+}
+
+async function fetchRemoteFolderSize(
+  serverId: string,
+  path: string
+): Promise<number | null> {
+  const entries = await api.sftpDirSizes(serverId, [path]);
+  return entries[0]?.size ?? null;
+}
+
+/**
+ * Resolves folder sizes one path at a time with bounded concurrency so large
+ * folders do not hold up the rest of the listing. Results are applied
+ * progressively and stale work stops scheduling new scans.
+ */
+async function loadFolderSizesProgressively(
+  paths: string[],
+  concurrency: number,
+  isCancelled: () => boolean,
+  fetchSize: (path: string) => Promise<number | null>,
+  onResult: (path: string, size: number | null) => void,
+  onDone: () => void
+): Promise<void> {
+  if (paths.length === 0) return;
+  let nextIndex = 0;
+  const worker = async () => {
+    while (!isCancelled()) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= paths.length) return;
+      const path = paths[index];
+      let size: number | null = null;
+      try {
+        size = await fetchSize(path);
+      } catch {
+        size = null;
+      }
+      if (!isCancelled()) onResult(path, size);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, paths.length) }, () => worker())
+  );
+  if (!isCancelled()) onDone();
 }
 
 const FolderSize: React.FC<{
   path: string;
-  sizes: Record<string, number | null>;
+  sizes: FolderSizeMap;
   loading: boolean;
 }> = ({ path, sizes, loading }) => {
   if (path in sizes) {
@@ -180,8 +240,8 @@ export const FileManagerView: React.FC = () => {
   const [remoteEntries, setRemoteEntries] = useState<SftpEntry[]>([]);
   const [selectedRemote, setSelectedRemote] = useState<SftpEntry | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
-  const [localDirSizes, setLocalDirSizes] = useState<Record<string, number | null>>({});
-  const [remoteDirSizes, setRemoteDirSizes] = useState<Record<string, number | null>>({});
+  const [localDirSizes, setLocalDirSizes] = useState<FolderSizeMap>({});
+  const [remoteDirSizes, setRemoteDirSizes] = useState<FolderSizeMap>({});
   const [loadingLocalSizes, setLoadingLocalSizes] = useState(false);
   const [loadingRemoteSizes, setLoadingRemoteSizes] = useState(false);
   const [openingPath, setOpeningPath] = useState<string | null>(null);
@@ -221,7 +281,7 @@ export const FileManagerView: React.FC = () => {
   const remoteSizeRequest = useRef(0);
 
   const loadLocal = useCallback(
-    async (path?: string | null, showDrives = false) => {
+    async (path?: string | null, showDrives = false, forceRefresh = false) => {
       const request = ++localRequest.current;
       const sizeRequest = ++localSizeRequest.current;
       setLoadingLocal(true);
@@ -242,23 +302,33 @@ export const FileManagerView: React.FC = () => {
             .filter((entry) => entry.isDir)
             .map((entry) => entry.path)
             .slice(0, MAX_FOLDER_SIZE_PATHS);
-          if (dirPaths.length > 0) {
+          const now = Date.now();
+          const resolved: FolderSizeMap = {};
+          const pending: string[] = [];
+          for (const dirPath of dirPaths) {
+            const cached = forceRefresh
+              ? undefined
+              : localSizeCache.get(dirPath);
+            if (cached && now - cached.at < FOLDER_SIZE_TTL_MS) {
+              resolved[dirPath] = cached.size;
+            } else {
+              pending.push(dirPath);
+            }
+          }
+          setLocalDirSizes(resolved);
+          if (pending.length > 0) {
             setLoadingLocalSizes(true);
-            void api
-              .localDirSizes(dirPaths)
-              .then((sizes) => {
-                if (sizeRequest === localSizeRequest.current) {
-                  setLocalDirSizes(sizesToMap(sizes));
-                }
-              })
-              .catch(() => {
-                // Keep "-" placeholders when folder sizes cannot be read.
-              })
-              .finally(() => {
-                if (sizeRequest === localSizeRequest.current) {
-                  setLoadingLocalSizes(false);
-                }
-              });
+            void loadFolderSizesProgressively(
+              pending,
+              LOCAL_SIZE_CONCURRENCY,
+              () => sizeRequest !== localSizeRequest.current,
+              fetchLocalFolderSize,
+              (dirPath, size) => {
+                localSizeCache.set(dirPath, { size, at: Date.now() });
+                setLocalDirSizes((prev) => ({ ...prev, [dirPath]: size }));
+              },
+              () => setLoadingLocalSizes(false)
+            );
           }
         }
         setSelectedLocal(null);
@@ -278,7 +348,7 @@ export const FileManagerView: React.FC = () => {
   );
 
   const loadRemote = useCallback(
-    async (path: string) => {
+    async (path: string, forceRefresh = false) => {
       const srv = serverRef.current;
       if (!srv?.connected) return;
       const request = ++remoteRequest.current;
@@ -296,23 +366,37 @@ export const FileManagerView: React.FC = () => {
           .filter((entry) => entry.isDir && !entry.isSymlink)
           .map((entry) => entry.path)
           .slice(0, MAX_FOLDER_SIZE_PATHS);
-        if (dirPaths.length > 0) {
+        const now = Date.now();
+        const cachePrefix = `${srv.id}:`;
+        const resolved: FolderSizeMap = {};
+        const pending: string[] = [];
+        for (const dirPath of dirPaths) {
+          const cached = forceRefresh
+            ? undefined
+            : remoteSizeCache.get(`${cachePrefix}${dirPath}`);
+          if (cached && now - cached.at < FOLDER_SIZE_TTL_MS) {
+            resolved[dirPath] = cached.size;
+          } else {
+            pending.push(dirPath);
+          }
+        }
+        setRemoteDirSizes(resolved);
+        if (pending.length > 0) {
           setLoadingRemoteSizes(true);
-          void api
-            .sftpDirSizes(srv.id, dirPaths)
-            .then((sizes) => {
-              if (sizeRequest === remoteSizeRequest.current) {
-                setRemoteDirSizes(sizesToMap(sizes));
-              }
-            })
-            .catch(() => {
-              // Keep "-" placeholders when folder sizes cannot be read.
-            })
-            .finally(() => {
-              if (sizeRequest === remoteSizeRequest.current) {
-                setLoadingRemoteSizes(false);
-              }
-            });
+          void loadFolderSizesProgressively(
+            pending,
+            REMOTE_SIZE_CONCURRENCY,
+            () => sizeRequest !== remoteSizeRequest.current,
+            (dirPath) => fetchRemoteFolderSize(srv.id, dirPath),
+            (dirPath, size) => {
+              remoteSizeCache.set(`${cachePrefix}${dirPath}`, {
+                size,
+                at: Date.now(),
+              });
+              setRemoteDirSizes((prev) => ({ ...prev, [dirPath]: size }));
+            },
+            () => setLoadingRemoteSizes(false)
+          );
         }
       } catch (err) {
         if (request === remoteRequest.current) {
@@ -915,8 +999,8 @@ export const FileManagerView: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              void loadLocal(localListing?.path, driveRoots !== null);
-              void loadRemote(remotePath);
+              void loadLocal(localListing?.path, driveRoots !== null, true);
+              void loadRemote(remotePath, true);
             }}
             title={t("common.refresh")}
             className="np-btn inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:text-foreground"

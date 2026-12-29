@@ -449,6 +449,13 @@ mod integration_tests {
         assert!(dir_sizes[1].size.is_none());
         assert!(dir_sizes[2].size.is_none());
 
+        let (parallel_a, parallel_b) = tokio::join!(
+            pool.exec_command(&server_id, "hostname", 5),
+            pool.exec_command(&server_id, "whoami", 5),
+        );
+        assert_eq!(parallel_a.expect("parallel hostname").stdout.trim(), "demo-ubuntu-sg01");
+        assert_eq!(parallel_b.expect("parallel whoami").stdout.trim(), "root");
+
         let filename = format!("Hostdeck hồ sơ {}.txt", uuid::Uuid::new_v4());
         let source = std::env::temp_dir().join(&filename);
         let destination = source.with_extension("download");
