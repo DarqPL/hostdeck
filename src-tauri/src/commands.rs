@@ -8,8 +8,8 @@ use crate::error::{AppError, AppResult};
 use crate::modules::updates::{self, Activity, Updates};
 
 use crate::models::{
-    AuditLogRecord, ConfigBackupRecord, ConnectionTestResult, DemoVpsStatus, ExecCommandOutput,
-    MetricHistoryPoint, ServerMetrics, ServerRecord, SftpEntry, SnippetRecord, SshKeyRecord,
+    AuditLogRecord, ConfigBackupRecord, ConnectionTestResult, DemoVpsStatus, DirSizeEntry,
+    ExecCommandOutput, MetricHistoryPoint, ServerMetrics, ServerRecord, SftpEntry, SnippetRecord, SshKeyRecord,
     UpsertServerInput, UpsertSnippetInput, VaultStatus, WriteFileResult,
 };
 use crate::modules::{
@@ -547,6 +547,16 @@ pub async fn sftp_list_dir(
 ) -> AppResult<Vec<SftpEntry>> {
     let _ = state.vault.get_key()?;
     sftp::list_dir(&state.ssh_pool, &server_id, &path).await
+}
+
+#[tauri::command]
+pub async fn sftp_dir_sizes(
+    state: State<'_, AppState>,
+    server_id: String,
+    paths: Vec<String>,
+) -> AppResult<Vec<DirSizeEntry>> {
+    let _ = state.vault.get_key()?;
+    sftp::remote_dir_sizes(&state.ssh_pool, &server_id, &paths).await
 }
 
 #[tauri::command]
@@ -2881,6 +2891,19 @@ fn local_display_path(path: &std::path::Path) -> String {
     path.into_owned()
 }
 
+#[test]
+fn local_directory_size_sums_nested_files() {
+    let dir = std::env::temp_dir().join(format!(
+        "hostdeck_dir_size_{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(dir.join("nested")).unwrap();
+    std::fs::write(dir.join("a.bin"), vec![1u8; 100]).unwrap();
+    std::fs::write(dir.join("nested/b.bin"), vec![2u8; 250]).unwrap();
+    assert_eq!(local_directory_size(&dir), 350);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(all(test, windows))]
 #[test]
 fn windows_drive_roots_and_share_paths() {
@@ -2945,6 +2968,61 @@ pub async fn local_list_dir(
         parent: canonical.parent().map(local_display_path),
         entries,
     })
+}
+
+fn local_directory_size(root: &std::path::Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > 64 {
+            continue;
+        }
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let meta = match std::fs::symlink_metadata(entry.path()) {
+                Ok(meta) => meta,
+                Err(_) => continue,
+            };
+            let file_type = meta.file_type();
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                stack.push((entry.path(), depth + 1));
+            } else if file_type.is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+#[tauri::command]
+pub async fn local_dir_sizes(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> AppResult<Vec<DirSizeEntry>> {
+    let _ = state.vault.get_key()?;
+    tokio::task::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .map(|path| {
+                let target = std::path::Path::new(&path);
+                let size = match std::fs::symlink_metadata(target) {
+                    Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+                        Some(local_directory_size(target))
+                    }
+                    _ => None,
+                };
+                DirSizeEntry { path, size }
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|err| AppError::Io(format!("Local folder size scan failed: {err}")))
 }
 
 #[tauri::command]

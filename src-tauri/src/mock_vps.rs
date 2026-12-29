@@ -1670,6 +1670,22 @@ udp   UNCONN 0      0      0.0.0.0:51820       0.0.0.0:*         users:((\"wireg
                 (sys.crontab.clone(), 0)
             }
             "du" => {
+                if let Some(rest) = trimmed.strip_prefix("du -sk -- ") {
+                    let vfs = self.vfs.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut out = String::new();
+                    let mut remaining = rest.trim().to_string();
+                    while let Some((path, next)) = split_shell_word(&remaining) {
+                        if let Some(size) = mock_dir_size_bytes(&vfs, &path) {
+                            let kb = (size + 1023) / 1024;
+                            out.push_str(&format!("{kb}\t{path}\n"));
+                        }
+                        if next.is_empty() {
+                            break;
+                        }
+                        remaining = next;
+                    }
+                    return (out, 0);
+                }
                 let target = trimmed
                     .split(" -- ")
                     .nth(1)
@@ -2089,6 +2105,25 @@ udp   UNCONN 0      0      0.0.0.0:51820       0.0.0.0:*         users:((\"wireg
             }
         }
     }
+}
+
+fn mock_dir_size_bytes(vfs: &BTreeMap<String, VfsNode>, path: &str) -> Option<u64> {
+    let node = vfs.get(path)?;
+    if !node.is_dir {
+        return None;
+    }
+    let prefix = if path == "/" {
+        "/".to_string()
+    } else {
+        format!("{path}/")
+    };
+    let mut total = 0u64;
+    for (entry_path, entry) in vfs {
+        if !entry.is_dir && entry_path.starts_with(&prefix) {
+            total = total.saturating_add(entry.content.len() as u64);
+        }
+    }
+    Some(total)
 }
 
 fn parent_dir(path: &str) -> String {

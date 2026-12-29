@@ -25,6 +25,7 @@ import type {
   DemoVpsStatus,
   DeployComposeInput,
   DiagnosticOutput,
+  DirSizeEntry,
   DiskUsageEntry,
   DockerOverview,
   Fail2BanStatus,
@@ -133,6 +134,8 @@ export const api = {
   // SFTP File Manager & Config Time-Machine
   sftpListDir: (serverId: string, path: string) =>
     invoke<SftpEntry[]>("sftp_list_dir", { serverId, path }),
+  sftpDirSizes: (serverId: string, paths: string[]) =>
+    invoke<DirSizeEntry[]>("sftp_dir_sizes", { serverId, paths }),
   sftpReadFile: (serverId: string, path: string) =>
     invoke<string>("sftp_read_file", { serverId, path }),
   sftpReadFileBase64: (serverId: string, path: string) =>
@@ -643,6 +646,8 @@ export const api = {
   localListDrives: () => invoke<string[]>("local_list_drives"),
   localListDir: (path?: string | null) =>
     invoke<LocalDirListing>("local_list_dir", { path: path ?? null }),
+  localDirSizes: (paths: string[]) =>
+    invoke<DirSizeEntry[]>("local_dir_sizes", { paths }),
   localReadFile: (path: string) =>
     invoke<string>("local_read_file", { path }),
   localWriteFile: (path: string, content: string) =>

@@ -34,6 +34,7 @@ Desktop Linux VPS manager for Windows. Runs locally with no cloud sync and no re
 
 ### Dual-Pane SFTP, Inline Editor & Time Machine
 - Side-by-side Windows and VPS file browsers, drag-and-drop file/folder uploads from Explorer, downloads, `chmod`, and hidden file toggle.
+- Folder sizes are calculated in the background for both local and VPS panes, so disk-heavy directories are easy to spot.
 - Click config files to edit them directly inside the app.
 - Automatically snapshots the previous version before every save so you can diff and roll back in one click.
 
@@ -190,7 +191,7 @@ npm install
 # 2. Run in development mode
 npm run tauri:dev
 
-# 3. Run Rust test suite (31 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
+# 3. Run Rust test suite (32 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 

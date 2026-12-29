@@ -143,6 +143,11 @@ export interface SftpEntry {
   modifiedAt: number;
 }
 
+export interface DirSizeEntry {
+  path: string;
+  size: number | null;
+}
+
 export interface UploadPathResult {
   filesCount: number;
   totalBytes: number;
