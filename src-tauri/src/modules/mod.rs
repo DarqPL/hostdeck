@@ -6,6 +6,7 @@ pub mod backup;
 pub mod cloudflare;
 pub mod diagnostics;
 pub mod docker;
+pub mod env_manager;
 pub mod podman;
 pub mod fleet_ops;
 pub mod maintenance;

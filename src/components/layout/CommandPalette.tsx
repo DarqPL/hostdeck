@@ -24,6 +24,7 @@ import {
   Settings,
   Info,
   SquareTerminal,
+  FileKey2,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useT } from "../../lib/i18n";
@@ -80,6 +81,7 @@ export const CommandPalette: React.FC = () => {
       { id: "nav-dashboard", label: t("sec.monitor"), subtitle: translate(lang, "commandPalette.cpuMemoryDiskNetworkAndDocker"), group: gView, icon: LayoutGrid, onSelect: () => setActiveSection("monitor") },
       { id: "nav-terminal", label: t("sec.terminal"), subtitle: translate(lang, "commandPalette.interactiveSshShellWithSplitPanes"), group: gView, icon: Terminal, onSelect: () => setActiveSection("terminal") },
       { id: "nav-files", label: t("sec.files"), subtitle: translate(lang, "commandPalette.dualPaneLocalAndRemoteFileManager"), group: gView, icon: FolderOpen, onSelect: () => setActiveSection("files") },
+      { id: "nav-env", label: t("sec.env"), subtitle: translate(lang, "commandPalette.discoverProjectEnvFilesAndEditSafely"), group: gView, icon: FileKey2, onSelect: () => setActiveSection("env") },
       { id: "nav-docker", label: t("sec.docker"), subtitle: t("containers.summary"), group: gView, icon: Container, onSelect: () => setActiveSection("docker") },
       { id: "nav-podman", label: t("sec.podman"), subtitle: t("containers.summary"), group: gView, icon: Container, onSelect: () => setActiveSection("podman") },
       { id: "nav-proxy", label: t("sec.proxy"), subtitle: translate(lang, "commandPalette.cloudflareTunnelCloudflaredNginxSsl"), group: gView, icon: Globe, onSelect: () => setActiveSection("proxy") },

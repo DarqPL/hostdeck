@@ -23,6 +23,7 @@ import {
   X,
   Info,
   SquareTerminal,
+  FileKey2,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useT } from "../../lib/i18n";
@@ -32,6 +33,7 @@ const TAB_ICONS: Record<ActiveSection, React.ComponentType<{ className?: string 
   monitor: LayoutGrid,
   terminal: Terminal,
   files: FolderOpen,
+  env: FileKey2,
   docker: Container,
   podman: Container,
   proxy: Globe,
@@ -58,6 +60,7 @@ const QUICK_OPEN_LIST: ActiveSection[] = [
   "monitor",
   "terminal",
   "files",
+  "env",
   "docker",
   "podman",
   "proxy",

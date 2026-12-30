@@ -28,6 +28,9 @@ import type {
   DirSizeEntry,
   DiskUsageEntry,
   DockerOverview,
+  EnvFileContent,
+  EnvScanResult,
+  EnvSearchResult,
   Fail2BanStatus,
   FirewallActionResult,
   ListeningPort,
@@ -166,6 +169,32 @@ export const api = {
     invoke<UploadPathResult>("sftp_upload_path", { serverId, localPath, remoteDir }),
   sftpDownloadFile: (serverId: string, remotePath: string, localPath: string) =>
     invoke<number>("sftp_download_file", { serverId, remotePath, localPath }),
+
+  // Env Manager
+  envScanProjects: (serverId: string) =>
+    invoke<EnvScanResult>("env_scan_projects", { serverId }),
+  envReadFile: (serverId: string, path: string) =>
+    invoke<EnvFileContent>("env_read_file", { serverId, path }),
+  envSaveFile: (
+    serverId: string,
+    path: string,
+    content: string,
+    expectedHash: string
+  ) =>
+    invoke<EnvFileContent>("env_save_file", {
+      serverId,
+      path,
+      content,
+      expectedHash,
+    }),
+  envCreateFile: (serverId: string, path: string, content: string) =>
+    invoke<EnvFileContent>("env_create_file", { serverId, path, content }),
+  envRenameFile: (serverId: string, oldPath: string, newPath: string) =>
+    invoke<EnvFileContent>("env_rename_file", { serverId, oldPath, newPath }),
+  envDeleteFile: (serverId: string, path: string) =>
+    invoke<void>("env_delete_file", { serverId, path }),
+  envSearchKeys: (serverId: string, query: string) =>
+    invoke<EnvSearchResult>("env_search_keys", { serverId, query }),
 
   listConfigBackups: (serverId: string, remotePath?: string | null) =>
     invoke<ConfigBackupRecord[]>("list_config_backups", {
