@@ -30,6 +30,7 @@ import type {
   DockerOverview,
   EnvFileContent,
   EnvScanResult,
+  EnvSearchResult,
   Fail2BanStatus,
   FirewallActionResult,
   ListeningPort,
@@ -186,6 +187,14 @@ export const api = {
       content,
       expectedHash,
     }),
+  envCreateFile: (serverId: string, path: string, content: string) =>
+    invoke<EnvFileContent>("env_create_file", { serverId, path, content }),
+  envRenameFile: (serverId: string, oldPath: string, newPath: string) =>
+    invoke<EnvFileContent>("env_rename_file", { serverId, oldPath, newPath }),
+  envDeleteFile: (serverId: string, path: string) =>
+    invoke<void>("env_delete_file", { serverId, path }),
+  envSearchKeys: (serverId: string, query: string) =>
+    invoke<EnvSearchResult>("env_search_keys", { serverId, query }),
 
   listConfigBackups: (serverId: string, remotePath?: string | null) =>
     invoke<ConfigBackupRecord[]>("list_config_backups", {

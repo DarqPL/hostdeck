@@ -11,13 +11,17 @@ import {
   FileKey2,
   FileText,
   FolderSearch,
+  GitCompare,
+  History,
   Loader2,
   Lock,
   Pencil,
   Plug,
+  Plus,
   RefreshCw,
   Save,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
@@ -31,7 +35,10 @@ import type {
   EnvFileInfo,
   EnvProject,
   EnvScanResult,
+  EnvSearchMatch,
 } from "../../lib/types";
+import { EnvCompareModal } from "./EnvCompareModal";
+import { EnvHistoryModal } from "./EnvHistoryModal";
 
 (self as unknown as { MonacoEnvironment?: unknown }).MonacoEnvironment = {
   getWorker(_: string, label: string) {
@@ -43,8 +50,18 @@ loader.config({ monaco });
 
 const SCAN_CACHE_TTL_MS = 2 * 60 * 1000;
 const AUTO_REFRESH_MS = 60 * 1000;
+const KEY_SEARCH_DEBOUNCE_MS = 300;
+const ENV_FILE_NAME_RE = /^\.env[A-Za-z0-9._-]*$/;
 const SECRET_KEY_RE =
   /SECRET|TOKEN|PASSWORD|PASS|PRIVATE|API[_-]?KEY|APIKEY|AUTH|CREDENTIAL|DSN|DATABASE_URL|CONNECTION_STRING|ACCESS_KEY|JWT/i;
+
+function fileNameOf(path: string): string {
+  return path.split("/").pop() ?? path;
+}
+
+function joinRemotePath(dir: string, name: string): string {
+  return dir === "/" ? `/${name}` : `${dir}/${name}`;
+}
 
 interface CachedEnvScan {
   result: EnvScanResult;
@@ -113,6 +130,7 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
     refreshServers,
     pushToast,
     askConfirm,
+    setActiveSection,
   } = useAppStore();
   const { t } = useT();
 
@@ -137,7 +155,13 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
   const [scanError, setScanError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
+  const [leftTab, setLeftTab] = useState<"projects" | "keys">("projects");
   const [projectSearch, setProjectSearch] = useState("");
+  const [keyQuery, setKeyQuery] = useState("");
+  const [keyMatches, setKeyMatches] = useState<EnvSearchMatch[]>([]);
+  const [keySearching, setKeySearching] = useState(false);
+  const [keySearchError, setKeySearchError] = useState<string | null>(null);
+  const [keySearchTruncated, setKeySearchTruncated] = useState(false);
   const [entrySearch, setEntrySearch] = useState("");
   const [selectedProjectPath, setSelectedProjectPath] = useState<string | null>(
     () => initialProject?.path ?? null
@@ -158,9 +182,26 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [restartNeeded, setRestartNeeded] = useState(false);
+
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [fileDeleting, setFileDeleting] = useState(false);
+
+  const [newFileOpen, setNewFileOpen] = useState(false);
+  const [newFileName, setNewFileName] = useState("");
+  const [newFileTemplate, setNewFileTemplate] = useState("__blank__");
+  const [newFileError, setNewFileError] = useState<string | null>(null);
+  const [newFileBusy, setNewFileBusy] = useState(false);
+
+  const [renameFileOpen, setRenameFileOpen] = useState(false);
+  const [renameFileName, setRenameFileName] = useState("");
+  const [renameFileError, setRenameFileError] = useState<string | null>(null);
+  const [renameFileBusy, setRenameFileBusy] = useState(false);
 
   const scanSeqRef = useRef(0);
   const fileSeqRef = useRef(0);
+  const keySearchSeqRef = useRef(0);
   const activeServerRef = useRef<string | null>(serverId);
   activeServerRef.current = serverId;
   const lastSuccessAtRef = useRef(0);
@@ -172,9 +213,9 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  const loadFileRef = useRef<(sid: string, path: string) => Promise<void>>(
-    async () => {}
-  );
+  const loadFileRef = useRef<
+    (sid: string, path: string, searchKey?: string) => Promise<void>
+  >(async () => {});
   const runScanRef = useRef<(mode: "background" | "manual") => Promise<void>>(
     async () => {}
   );
@@ -211,7 +252,7 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
   }, [file, entrySearch]);
 
   const loadFile = useCallback(
-    async (sid: string, path: string) => {
+    async (sid: string, path: string, searchKey = "") => {
       const seq = ++fileSeqRef.current;
       setFileLoading(true);
       setFileError(null);
@@ -220,8 +261,11 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
       setSaving(false);
       setSaveError(null);
       setConflict(false);
+      setRestartNeeded(false);
+      setHistoryOpen(false);
+      setCompareOpen(false);
       setRevealed(new Set());
-      setEntrySearch("");
+      setEntrySearch(searchKey);
       try {
         const data = await api.envReadFile(sid, path);
         if (activeServerRef.current !== sid || seq !== fileSeqRef.current) return;
@@ -243,6 +287,7 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
   const resetSelectionState = useCallback(() => {
     scanSeqRef.current += 1;
     fileSeqRef.current += 1;
+    keySearchSeqRef.current += 1;
     selectedProjectPathRef.current = null;
     selectedFilePathRef.current = null;
     activeServerRef.current = serverId;
@@ -252,7 +297,13 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
     setScanError(null);
     setSelectedProjectPath(null);
     setSelectedFilePath(null);
+    setLeftTab("projects");
     setProjectSearch("");
+    setKeyQuery("");
+    setKeyMatches([]);
+    setKeySearching(false);
+    setKeySearchError(null);
+    setKeySearchTruncated(false);
     setEntrySearch("");
     setFile(null);
     setFileLoading(false);
@@ -263,6 +314,19 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
     setSaving(false);
     setSaveError(null);
     setConflict(false);
+    setRestartNeeded(false);
+    setCompareOpen(false);
+    setHistoryOpen(false);
+    setFileDeleting(false);
+    setNewFileOpen(false);
+    setNewFileName("");
+    setNewFileTemplate("__blank__");
+    setNewFileError(null);
+    setNewFileBusy(false);
+    setRenameFileOpen(false);
+    setRenameFileName("");
+    setRenameFileError(null);
+    setRenameFileBusy(false);
   }, [serverId]);
 
   const clearFileSelection = useCallback(() => {
@@ -277,6 +341,9 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
     setSaving(false);
     setSaveError(null);
     setConflict(false);
+    setRestartNeeded(false);
+    setCompareOpen(false);
+    setHistoryOpen(false);
   }, []);
 
   const autoSelectFromScan = useCallback(
@@ -320,6 +387,44 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
       }
     },
     [clearFileSelection]
+  );
+
+  const refreshAfterMutation = useCallback(
+    async (sid: string, projectPath: string, preferredFilePath?: string | null) => {
+      const result = await api.envScanProjects(sid);
+      if (activeServerRef.current !== sid) return;
+      envScanCache.set(sid, { result, fetchedAt: Date.now() });
+      lastSuccessAtRef.current = Date.now();
+      setScan(result);
+      setScanError(null);
+      const project = result.projects.find((item) => item.path === projectPath) ?? null;
+      if (project) {
+        selectedProjectPathRef.current = project.path;
+        setSelectedProjectPath(project.path);
+        const files = sortEnvFiles(project.envFiles);
+        const target =
+          (preferredFilePath
+            ? files.find((file) => file.path === preferredFilePath)
+            : null) ??
+          files[0] ??
+          null;
+        selectedFilePathRef.current = target?.path ?? null;
+        setSelectedFilePath(target?.path ?? null);
+        if (target) {
+          await loadFileRef.current(sid, target.path);
+        } else {
+          clearFileSelection();
+        }
+        return;
+      }
+      selectedProjectPathRef.current = null;
+      selectedFilePathRef.current = null;
+      setSelectedProjectPath(null);
+      setSelectedFilePath(null);
+      clearFileSelection();
+      autoSelectFromScan(sid, result);
+    },
+    [autoSelectFromScan, clearFileSelection]
   );
 
   const runScan = useCallback(
@@ -399,6 +504,44 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [visible, hasOpened, serverId, connected]);
+
+  // Debounced global key search (key names only; values never leave the backend).
+  useEffect(() => {
+    if (leftTab !== "keys" || !serverId || !connected) return;
+    const q = keyQuery.trim();
+    if (!q) {
+      keySearchSeqRef.current += 1;
+      setKeyMatches([]);
+      setKeySearching(false);
+      setKeySearchError(null);
+      setKeySearchTruncated(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const seq = ++keySearchSeqRef.current;
+      setKeySearching(true);
+      setKeySearchError(null);
+      api
+        .envSearchKeys(serverId, q)
+        .then((res) => {
+          if (seq !== keySearchSeqRef.current || activeServerRef.current !== serverId) return;
+          setKeyMatches(res.matches);
+          setKeySearchTruncated(res.truncated);
+        })
+        .catch((err) => {
+          if (seq !== keySearchSeqRef.current || activeServerRef.current !== serverId) return;
+          setKeyMatches([]);
+          setKeySearchTruncated(false);
+          setKeySearchError(extractErrorMessage(err, t));
+        })
+        .finally(() => {
+          if (seq === keySearchSeqRef.current && activeServerRef.current === serverId) {
+            setKeySearching(false);
+          }
+        });
+    }, KEY_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [leftTab, keyQuery, serverId, connected, t]);
 
   // Unsaved changes guard while the raw editor has modifications.
   useEffect(() => {
@@ -487,6 +630,17 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
     void loadFileRef.current(serverId, info.path);
   };
 
+  const handleOpenSearchMatch = async (match: EnvSearchMatch) => {
+    if (saving) return;
+    if (!(await confirmDiscardIfDirty())) return;
+    if (!serverId) return;
+    selectedProjectPathRef.current = match.projectPath;
+    setSelectedProjectPath(match.projectPath);
+    selectedFilePathRef.current = match.envFile;
+    setSelectedFilePath(match.envFile);
+    await loadFileRef.current(serverId, match.envFile, match.key);
+  };
+
   const toggleReveal = (line: number) => {
     setRevealed((prev) => {
       const next = new Set(prev);
@@ -540,6 +694,7 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
       setEditMode(false);
       setConflict(false);
       setSaveError(null);
+      setRestartNeeded(true);
       pushToast(
         "success",
         t("env.savedToast", {
@@ -571,6 +726,111 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
     const sid = serverId;
     const path = selectedFilePathRef.current;
     await loadFileRef.current(sid, path);
+  };
+
+  const openNewFileModal = async () => {
+    if (!canEdit || !selectedProject || saving || newFileBusy) return;
+    if (!(await confirmDiscardIfDirty())) return;
+    const example = envFiles.find((info) => isExampleEnvFile(info));
+    setNewFileName("");
+    setNewFileTemplate(example?.path ?? "__blank__");
+    setNewFileError(null);
+    setNewFileOpen(true);
+  };
+
+  const handleCreateFile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!serverId || !selectedProject || newFileBusy) return;
+    const name = newFileName.trim();
+    if (!ENV_FILE_NAME_RE.test(name)) {
+      setNewFileError(t("env.invalidFileName"));
+      return;
+    }
+    const targetPath = joinRemotePath(selectedProject.path, name);
+    if (envFiles.some((info) => info.path === targetPath)) {
+      setNewFileError(t("env.fileExists"));
+      return;
+    }
+    setNewFileBusy(true);
+    setNewFileError(null);
+    try {
+      let content = "";
+      if (newFileTemplate !== "__blank__") {
+        const source = await api.envReadFile(serverId, newFileTemplate);
+        content = source.content;
+      }
+      await api.envCreateFile(serverId, targetPath, content);
+      await refreshAfterMutation(serverId, selectedProject.path, targetPath);
+      setNewFileOpen(false);
+      pushToast("success", t("env.createdToast", { name }));
+    } catch (err) {
+      setNewFileError(extractErrorMessage(err, t));
+    } finally {
+      setNewFileBusy(false);
+    }
+  };
+
+  const openRenameFileModal = async () => {
+    if (!canEdit || !file || saving || renameFileBusy) return;
+    if (!(await confirmDiscardIfDirty())) return;
+    setRenameFileName(fileNameOf(file.path));
+    setRenameFileError(null);
+    setRenameFileOpen(true);
+  };
+
+  const handleRenameFile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!serverId || !file || !selectedProject || renameFileBusy) return;
+    const name = renameFileName.trim();
+    if (!ENV_FILE_NAME_RE.test(name)) {
+      setRenameFileError(t("env.invalidFileName"));
+      return;
+    }
+    const parentDir = file.path.slice(0, file.path.lastIndexOf("/")) || "/";
+    const targetPath = joinRemotePath(parentDir, name);
+    if (targetPath === file.path) {
+      setRenameFileError(t("env.renameSame"));
+      return;
+    }
+    if (envFiles.some((info) => info.path === targetPath)) {
+      setRenameFileError(t("env.fileExists"));
+      return;
+    }
+    setRenameFileBusy(true);
+    setRenameFileError(null);
+    try {
+      await api.envRenameFile(serverId, file.path, targetPath);
+      await refreshAfterMutation(serverId, selectedProject.path, targetPath);
+      setRenameFileOpen(false);
+      pushToast("success", t("env.renamedFileToast", { name }));
+    } catch (err) {
+      setRenameFileError(extractErrorMessage(err, t));
+    } finally {
+      setRenameFileBusy(false);
+    }
+  };
+
+  const handleDeleteFile = async () => {
+    if (!canEdit || !file || !selectedProject || !serverId || saving || fileDeleting) return;
+    if (!(await confirmDiscardIfDirty())) return;
+    const name = fileNameOf(file.path);
+    const confirmed = await askConfirm({
+      title: t("env.deleteTitle", { name }),
+      message: t("env.deleteMessage"),
+      confirmLabel: t("common.delete"),
+      danger: true,
+    });
+    if (!confirmed) return;
+    setFileDeleting(true);
+    try {
+      await api.envDeleteFile(serverId, file.path);
+      await refreshAfterMutation(serverId, selectedProject.path, null);
+      pushToast("success", t("env.deletedToast", { name }));
+    } catch (err) {
+      pushToast("error", extractErrorMessage(err, t));
+    } finally {
+      setFileDeleting(false);
+    }
   };
 
   if (!visible) return null;
@@ -682,36 +942,128 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-5 lg:flex-row">
           {/* Project list */}
           <div className="flex max-h-64 w-full shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface lg:max-h-none lg:w-80">
-            <div className="border-b border-border p-3">
+            <div className="space-y-2 border-b border-border p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted">
-                  {t("env.projects")} ({filteredProjects.length})
-                </span>
-                {scanning && <Loader2 className="size-3.5 animate-spin text-muted" />}
-              </div>
-              <div className="relative mt-2">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
-                <input
-                  value={projectSearch}
-                  onChange={(event) => setProjectSearch(event.target.value)}
-                  placeholder={t("env.searchProjectsPlaceholder")}
-                  className="np-input h-8 w-full rounded-lg pl-8 pr-8 text-xs"
-                />
-                {projectSearch && (
+                <div className="seg-track inline-flex rounded-lg p-0.5 text-[11px]">
                   <button
                     type="button"
-                    onClick={() => setProjectSearch("")}
-                    title={t("env.clearSearch")}
-                    aria-label={t("env.clearSearch")}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1 text-muted hover:bg-item-hover hover:text-foreground"
+                    onClick={() => setLeftTab("projects")}
+                    className={`h-7 cursor-pointer rounded-md px-2.5 font-medium transition ${
+                      leftTab === "projects"
+                        ? "seg-active"
+                        : "text-muted hover:text-foreground"
+                    }`}
                   >
-                    <X className="size-3.5" />
+                    {t("env.projects")} ({scan.projects.length})
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab("keys")}
+                    className={`h-7 cursor-pointer rounded-md px-2.5 font-medium transition ${
+                      leftTab === "keys"
+                        ? "seg-active"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {t("env.keysTab")}
+                  </button>
+                </div>
+                {scanning && <Loader2 className="size-3.5 animate-spin text-muted" />}
               </div>
+              {leftTab === "projects" ? (
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
+                  <input
+                    value={projectSearch}
+                    onChange={(event) => setProjectSearch(event.target.value)}
+                    placeholder={t("env.searchProjectsPlaceholder")}
+                    className="np-input h-8 w-full rounded-lg pl-8 pr-8 text-xs"
+                  />
+                  {projectSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setProjectSearch("")}
+                      title={t("env.clearSearch")}
+                      aria-label={t("env.clearSearch")}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1 text-muted hover:bg-item-hover hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
+                  <input
+                    value={keyQuery}
+                    onChange={(event) => setKeyQuery(event.target.value)}
+                    placeholder={t("env.keySearchPlaceholder")}
+                    className="np-input h-8 w-full rounded-lg pl-8 pr-8 text-xs"
+                  />
+                  {keyQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setKeyQuery("")}
+                      title={t("env.clearSearch")}
+                      aria-label={t("env.clearSearch")}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1 text-muted hover:bg-item-hover hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2">
-              {scan.projects.length === 0 ? (
+              {leftTab === "keys" ? (
+                !keyQuery.trim() ? (
+                  <div className="px-3 py-8 text-center text-xs text-muted">
+                    <FileKey2 className="mx-auto mb-2 size-5 text-muted" />
+                    <p>{t("env.keySearchHint")}</p>
+                  </div>
+                ) : keySearching ? (
+                  <div className="flex items-center justify-center gap-2 px-3 py-8 text-xs text-muted">
+                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                    <span>{t("vault.loading")}</span>
+                  </div>
+                ) : keySearchError ? (
+                  <p className="rounded-lg border border-danger/30 bg-danger-bg p-2.5 text-[11px] text-danger">
+                    {keySearchError}
+                  </p>
+                ) : keyMatches.length === 0 ? (
+                  <p className="px-3 py-8 text-center text-xs text-muted">
+                    {t("env.keySearchNoResults")}
+                  </p>
+                ) : (
+                  <>
+                    {keyMatches.map((match, index) => (
+                      <button
+                        key={`${match.envFile}:${match.line}:${match.key}:${index}`}
+                        type="button"
+                        onClick={() => void handleOpenSearchMatch(match)}
+                        className="w-full cursor-pointer rounded-lg border border-transparent p-2 text-left transition-colors hover:bg-item-hover"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-mono-code text-xs font-semibold text-foreground">
+                            {match.key}
+                          </span>
+                          <span className="shrink-0 font-mono-code text-[10px] text-muted">
+                            L{match.line}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate font-mono-code text-[11px] text-muted">
+                          {match.projectName} · {fileNameOf(match.envFile)}
+                        </div>
+                      </button>
+                    ))}
+                    {keySearchTruncated && (
+                      <p className="px-2 py-2 text-[11px] text-warning">
+                        {t("env.keySearchTruncated", { count: keyMatches.length })}
+                      </p>
+                    )}
+                  </>
+                )
+              ) : scan.projects.length === 0 ? (
                 <div className="px-3 py-8 text-center text-xs text-muted">
                   <FolderSearch className="mx-auto mb-2 size-5 text-muted" />
                   <p>{t("env.noProjects")}</p>
@@ -819,30 +1171,43 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
                     </div>
                   </div>
                   {envFiles.length > 0 && (
-                    <div className="no-scrollbar flex items-center gap-1 overflow-x-auto px-3 py-2">
-                      {envFiles.map((info) => {
-                        const active = info.path === selectedFilePath;
-                        return (
-                          <button
-                            key={info.path}
-                            type="button"
-                            onClick={() => void handleSelectFile(info)}
-                            className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 font-mono-code text-xs transition-colors ${
-                              active
-                                ? "bg-tab-selected font-medium text-foreground"
-                                : "text-muted hover:bg-item-hover hover:text-foreground"
-                            }`}
-                          >
-                            <FileText className="size-3.5 shrink-0" />
-                            <span>{info.name}</span>
-                            {isExampleEnvFile(info) && (
-                              <span className="rounded bg-warning-bg px-1.5 py-0.5 font-sans text-[10px] font-medium text-warning">
-                                {t("env.exampleBadge")}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
+                    <div className="flex items-center gap-2 px-3 py-2">
+                      <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                        {envFiles.map((info) => {
+                          const active = info.path === selectedFilePath;
+                          return (
+                            <button
+                              key={info.path}
+                              type="button"
+                              onClick={() => void handleSelectFile(info)}
+                              className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 font-mono-code text-xs transition-colors ${
+                                active
+                                  ? "bg-tab-selected font-medium text-foreground"
+                                  : "text-muted hover:bg-item-hover hover:text-foreground"
+                              }`}
+                            >
+                              <FileText className="size-3.5 shrink-0" />
+                              <span>{info.name}</span>
+                              {isExampleEnvFile(info) && (
+                                <span className="rounded bg-warning-bg px-1.5 py-0.5 font-sans text-[10px] font-medium text-warning">
+                                  {t("env.exampleBadge")}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => void openNewFileModal()}
+                          title={t("env.newFile")}
+                          className="np-btn inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] font-medium"
+                        >
+                          <Plus className="size-3" />
+                          <span>{t("env.newFile")}</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -928,16 +1293,66 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
                             </button>
                           </>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={handleEdit}
-                            disabled={!canEdit}
-                            title={!canEdit ? t("env.readOnlyHint") : t("env.editRaw")}
-                            className="np-btn inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            <Pencil className="size-3.5" />
-                            <span>{t("env.editRaw")}</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setCompareOpen(true)}
+                              disabled={saving || envFiles.length < 2}
+                              title={t("env.compare")}
+                              className="np-btn inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <GitCompare className="size-3.5" />
+                              <span>{t("env.compare")}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHistoryOpen(true)}
+                              disabled={saving}
+                              title={t("env.historyTitle")}
+                              className="np-btn inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <History className="size-3.5" />
+                              <span>{t("env.history")}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleEdit}
+                              disabled={!canEdit}
+                              title={!canEdit ? t("env.readOnlyHint") : t("env.editRaw")}
+                              className="np-btn inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Pencil className="size-3.5" />
+                              <span>{t("env.editRaw")}</span>
+                            </button>
+                            {canEdit && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void openRenameFileModal()}
+                                  disabled={saving || fileDeleting}
+                                  title={t("env.renameFile")}
+                                  aria-label={t("env.renameFile")}
+                                  className="cursor-pointer rounded-md p-1.5 text-muted transition-colors hover:bg-item-hover hover:text-foreground disabled:cursor-default disabled:opacity-40"
+                                >
+                                  <Pencil className="size-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteFile()}
+                                  disabled={saving || fileDeleting}
+                                  title={t("env.deleteFile")}
+                                  aria-label={t("env.deleteFile")}
+                                  className="cursor-pointer rounded-md p-1.5 text-muted transition-colors hover:bg-danger-bg hover:text-danger disabled:cursor-default disabled:opacity-40"
+                                >
+                                  {fileDeleting ? (
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="size-3.5" />
+                                  )}
+                                </button>
+                              </>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -955,6 +1370,33 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
                             {t("env.reload")}
                           </button>
                         )}
+                      </div>
+                    )}
+
+                    {restartNeeded && (
+                      <div className="mx-4 mt-3 flex items-start justify-between gap-3 rounded-lg border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning">
+                        <span className="flex min-w-0 items-start gap-2">
+                          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                          <span className="min-w-0">{t("env.restartNeeded")}</span>
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection("services")}
+                            className="cursor-pointer underline underline-offset-2"
+                          >
+                            {t("env.openServices")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRestartNeeded(false)}
+                            title={t("common.close")}
+                            aria-label={t("common.close")}
+                            className="cursor-pointer rounded p-0.5 hover:bg-warning-bg/60"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -1137,6 +1579,192 @@ export const EnvManagerView: React.FC<Props> = ({ visible }) => {
                 ) : null}
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {compareOpen && file && serverId && envFiles.length > 1 && (
+        <EnvCompareModal
+          serverId={serverId}
+          currentFile={file}
+          envFiles={envFiles}
+          onClose={() => setCompareOpen(false)}
+        />
+      )}
+
+      {historyOpen && file && serverId && (
+        <EnvHistoryModal
+          serverId={serverId}
+          file={file}
+          canEdit={canEdit}
+          onClose={() => setHistoryOpen(false)}
+          onRestored={async () => {
+            const sid = serverId;
+            const path = file.path;
+            await loadFileRef.current(sid, path);
+            if (activeServerRef.current === sid) setRestartNeeded(true);
+          }}
+        />
+      )}
+
+      {newFileOpen && selectedProject && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            if (!newFileBusy) {
+              setNewFileOpen(false);
+              setNewFileError(null);
+            }
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-surface-overlay shadow-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border px-5 py-3">
+              <span className="text-sm font-semibold text-foreground">
+                {t("env.newFileTitle")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewFileOpen(false);
+                  setNewFileError(null);
+                }}
+                disabled={newFileBusy}
+                aria-label={t("common.close")}
+                className="cursor-pointer rounded p-1 text-muted hover:bg-item-hover hover:text-foreground disabled:cursor-default disabled:opacity-40"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateFile} className="space-y-3 p-5">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-foreground">
+                  {t("env.fileName")}
+                </label>
+                <input
+                  autoFocus
+                  value={newFileName}
+                  onChange={(event) => setNewFileName(event.target.value)}
+                  placeholder=".env.local"
+                  className="np-input h-9 w-full rounded-lg px-3 font-mono-code text-xs"
+                />
+                <p className="text-[11px] text-muted">{t("env.fileNameHint")}</p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-foreground">
+                  {t("env.template")}
+                </label>
+                <select
+                  value={newFileTemplate}
+                  onChange={(event) => setNewFileTemplate(event.target.value)}
+                  className="np-input h-9 w-full rounded-lg px-2.5 font-mono-code text-xs"
+                >
+                  <option value="__blank__">{t("env.blankTemplate")}</option>
+                  {envFiles.map((info) => (
+                    <option key={info.path} value={info.path}>
+                      {t("env.duplicateFrom", { name: info.name })}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {newFileError && <p className="text-xs text-danger">{newFileError}</p>}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewFileOpen(false);
+                    setNewFileError(null);
+                  }}
+                  disabled={newFileBusy}
+                  className="np-btn inline-flex h-8 cursor-pointer items-center rounded-lg px-3 text-xs font-medium disabled:cursor-default disabled:opacity-40"
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="submit"
+                  disabled={newFileBusy}
+                  className="np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium disabled:cursor-default disabled:opacity-40"
+                >
+                  {newFileBusy && <Loader2 className="size-3.5 animate-spin" />}
+                  <span>{t("env.create")}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {renameFileOpen && file && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            if (!renameFileBusy) {
+              setRenameFileOpen(false);
+              setRenameFileError(null);
+            }
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-surface-overlay shadow-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border px-5 py-3">
+              <span className="text-sm font-semibold text-foreground">
+                {t("env.renameFileTitle")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRenameFileOpen(false);
+                  setRenameFileError(null);
+                }}
+                disabled={renameFileBusy}
+                aria-label={t("common.close")}
+                className="cursor-pointer rounded p-1 text-muted hover:bg-item-hover hover:text-foreground disabled:cursor-default disabled:opacity-40"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <form onSubmit={handleRenameFile} className="space-y-3 p-5">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-foreground">
+                  {t("env.fileName")}
+                </label>
+                <input
+                  autoFocus
+                  value={renameFileName}
+                  onChange={(event) => setRenameFileName(event.target.value)}
+                  className="np-input h-9 w-full rounded-lg px-3 font-mono-code text-xs"
+                />
+                <p className="text-[11px] text-muted">{t("env.fileNameHint")}</p>
+              </div>
+              {renameFileError && (
+                <p className="text-xs text-danger">{renameFileError}</p>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenameFileOpen(false);
+                    setRenameFileError(null);
+                  }}
+                  disabled={renameFileBusy}
+                  className="np-btn inline-flex h-8 cursor-pointer items-center rounded-lg px-3 text-xs font-medium disabled:cursor-default disabled:opacity-40"
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="submit"
+                  disabled={renameFileBusy}
+                  className="np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium disabled:cursor-default disabled:opacity-40"
+                >
+                  {renameFileBusy && <Loader2 className="size-3.5 animate-spin" />}
+                  <span>{t("common.save")}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

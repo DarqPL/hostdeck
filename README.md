@@ -44,6 +44,9 @@ Desktop Linux VPS manager for Windows. Runs locally with no cloud sync and no re
 - Scans `/var/www`, `/opt`, `/srv`, `/root`, `/home`, and `/app` to discover projects (Node, Python, PHP, Go, Rust, Docker) and their `.env*` files, with cached instant display and 60-second auto-refresh while visible.
 - Shows parsed key/value entries with line numbers, search, secret masking with per-row reveal and copy-value buttons, plus inline parser warnings for duplicate keys or invalid lines.
 - Raw Monaco editing with unsaved-change confirmation, hash-based conflict detection with a Reload action, read-only enforcement from Files access settings, and automatic Time Machine backups before saving.
+- Create blank env files or duplicate from an existing env file, rename files, and delete with confirmation after saving a Time Machine backup.
+- Compare env files to spot matching, missing, extra, and empty keys; browse Time Machine snapshots with a diff view and restore in one click.
+- Search key names across all scanned projects (locations only—values remain masked), and get a restart reminder after saving changes.
 
 ### Docker & Docker Compose
 - Manage containers (start, stop, restart, remove, CPU/RAM stats), images (pull, remove, prune), volumes, networks, and Compose stacks.

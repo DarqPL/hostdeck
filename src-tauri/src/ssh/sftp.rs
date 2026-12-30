@@ -178,6 +178,16 @@ fn is_valid_dir_size_path(path: &str) -> bool {
         && !path.contains(|c| matches!(c, '\n' | '\r' | '\0'))
 }
 
+pub async fn path_exists(pool: &SshPool, server_id: &str, path: &str) -> AppResult<bool> {
+    let sftp = open_sftp_session(pool, server_id).await?;
+    let exists = sftp
+        .try_exists(path)
+        .await
+        .map_err(|e| AppError::Sftp(format!("Failed to check {path}: {e}")))?;
+    let _ = sftp.close().await;
+    Ok(exists)
+}
+
 pub async fn read_text_file(pool: &SshPool, server_id: &str, path: &str) -> AppResult<String> {
     let sftp = open_sftp_session(pool, server_id).await?;
     let meta = sftp

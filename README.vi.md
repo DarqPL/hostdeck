@@ -44,6 +44,9 @@
 - Quét `/var/www`, `/opt`, `/srv`, `/root`, `/home` và `/app` để tìm dự án (Node, Python, PHP, Go, Rust, Docker) cùng các tệp `.env*`, hiển thị tức thì từ bộ nhớ đệm và tự làm mới mỗi 60 giây khi trang đang hiển thị.
 - Liệt kê từng cặp khóa/giá trị kèm số dòng, tìm kiếm, che giá trị nhạy cảm với nút hiện từng dòng và sao chép giá trị, kèm cảnh báo phân tích (trùng khóa, dòng không hợp lệ).
 - Sửa thô bằng Monaco với xác nhận bỏ thay đổi chưa lưu, phát hiện xung đột theo hash kèm nút tải lại, tôn trọng chế độ chỉ đọc của Cài đặt → Tệp và tự động tạo bản sao Time Machine trước khi lưu.
+- Tạo tệp env trống hoặc sao chép từ tệp env có sẵn, đổi tên tệp và xóa kèm xác nhận sau khi lưu bản sao Time Machine.
+- So sánh các tệp env để thấy khóa trùng khớp, thiếu, thừa và giá trị trống; xem lịch sử bản chụp Time Machine với diff và khôi phục một bấm.
+- Tìm tên khóa trên tất cả dự án đã quét (chỉ vị trí—giá trị vẫn được ẩn), và nhắc khởi động lại dịch vụ sau khi lưu thay đổi.
 
 ### Docker & Docker Compose
 - Quản lý Containers (Start, Stop, Restart, Remove, CPU/RAM), Images (Pull, Remove, Prune), Volumes, Networks và Compose Stacks.

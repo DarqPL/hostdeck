@@ -164,6 +164,10 @@ pub fn run() {
             commands::env_scan_projects,
             commands::env_read_file,
             commands::env_save_file,
+            commands::env_create_file,
+            commands::env_rename_file,
+            commands::env_delete_file,
+            commands::env_search_keys,
             commands::list_config_backups,
             commands::restore_config_backup,
             commands::list_snippets,
@@ -1204,6 +1208,86 @@ mod integration_tests {
         )
         .await
         .is_err());
+
+        // Env Manager: create, rename, delete, and key search
+        let staging_path = "/var/www/shop/.env.staging";
+        let created = modules::env_manager::create_env_file(
+            &pool,
+            &db,
+            &server_id,
+            staging_path,
+            "STAGING_ONLY=1\nEMPTY_FLAG=\n",
+        )
+        .await
+        .expect("create env file");
+        assert_eq!(created.path, staging_path);
+        assert_eq!(created.entries.len(), 2);
+        assert!(sftp::path_exists(&pool, &server_id, staging_path)
+            .await
+            .expect("path exists after create"));
+        assert!(modules::env_manager::create_env_file(
+            &pool,
+            &db,
+            &server_id,
+            staging_path,
+            "DUP=1\n",
+        )
+        .await
+        .is_err());
+
+        let renamed_path = "/var/www/shop/.env.staging2";
+        let renamed = modules::env_manager::rename_env_file(
+            &pool,
+            &db,
+            &server_id,
+            staging_path,
+            renamed_path,
+        )
+        .await
+        .expect("rename env file");
+        assert_eq!(renamed.path, renamed_path);
+        assert_eq!(renamed.entries.len(), 2);
+        assert!(!sftp::path_exists(&pool, &server_id, staging_path)
+            .await
+            .expect("old path removed"));
+        assert!(modules::env_manager::rename_env_file(
+            &pool,
+            &db,
+            &server_id,
+            renamed_path,
+            "/var/www/shop/.env",
+        )
+        .await
+        .is_err());
+
+        let search = modules::env_manager::search_keys(&pool, &server_id, "database_url")
+            .await
+            .expect("search env keys");
+        assert!(!search.truncated);
+        assert!(search
+            .matches
+            .iter()
+            .any(|m| m.project_path == "/opt/nodepilot-demo" && m.key == "DATABASE_URL"));
+        assert!(search
+            .matches
+            .iter()
+            .any(|m| m.project_path == "/var/www/shop" && m.key == "DATABASE_URL"));
+        let empty_search = modules::env_manager::search_keys(&pool, &server_id, "   ")
+            .await
+            .expect("empty search");
+        assert!(empty_search.matches.is_empty());
+
+        modules::env_manager::delete_env_file(&pool, &db, &server_id, renamed_path)
+            .await
+            .expect("delete env file");
+        assert!(!sftp::path_exists(&pool, &server_id, renamed_path)
+            .await
+            .expect("deleted env file removed"));
+        let delete_backups = db
+            .list_config_backups(&server_id, Some(renamed_path))
+            .expect("list delete backup");
+        assert_eq!(delete_backups.len(), 1);
+        assert_eq!(delete_backups[0].note, "Env manager delete");
 
         // Cleanup
         pool.disconnect_all().await;

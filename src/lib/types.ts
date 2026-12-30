@@ -192,6 +192,19 @@ export interface EnvFileContent {
   hash: string;
 }
 
+export interface EnvSearchMatch {
+  projectName: string;
+  projectPath: string;
+  envFile: string;
+  key: string;
+  line: number;
+}
+
+export interface EnvSearchResult {
+  matches: EnvSearchMatch[];
+  truncated: boolean;
+}
+
 export interface ConfigBackupRecord {
   id: string;
   serverId: string;

@@ -1981,6 +1981,139 @@ const DICT: Record<string, { vi: string; en: string }> = {
   },
   "env.discardConfirm": { vi: "Bỏ thay đổi", en: "Discard" },
   "env.savedToast": { vi: "Đã lưu {name}.", en: "Saved {name}." },
+  "env.keysTab": { vi: "Khóa", en: "Keys" },
+  "env.keySearchPlaceholder": {
+    vi: "Tìm khóa trong tất cả dự án…",
+    en: "Find a key across all projects…",
+  },
+  "env.keySearchHint": {
+    vi: "Nhập tên khóa để tìm trong tất cả dự án đã quét. Giá trị vẫn được ẩn.",
+    en: "Type a key name to search across all scanned projects. Values stay hidden.",
+  },
+  "env.keySearchNoResults": {
+    vi: "Không tìm thấy khóa phù hợp.",
+    en: "No matching keys found.",
+  },
+  "env.keySearchTruncated": {
+    vi: "Đang hiển thị {count} kết quả đầu tiên. Hãy nhập cụ thể hơn.",
+    en: "Showing the first {count} matches. Refine your search.",
+  },
+  "env.newFile": { vi: "Tệp mới", en: "New env file" },
+  "env.newFileTitle": { vi: "Tạo tệp env", en: "Create env file" },
+  "env.fileName": { vi: "Tên tệp", en: "File name" },
+  "env.fileNameHint": {
+    vi: "Phải bắt đầu bằng .env (ví dụ .env.local)",
+    en: "Must start with .env (for example .env.local)",
+  },
+  "env.invalidFileName": {
+    vi: "Tên tệp phải bắt đầu bằng .env và chỉ gồm chữ, số, '.', '_' hoặc '-'.",
+    en: "File name must start with .env and contain only letters, numbers, '.', '_' or '-'.",
+  },
+  "env.fileExists": {
+    vi: "Đã có tệp env với tên này.",
+    en: "An env file with this name already exists.",
+  },
+  "env.template": { vi: "Nội dung ban đầu", en: "Starting content" },
+  "env.blankTemplate": { vi: "Tệp trống", en: "Blank file" },
+  "env.duplicateFrom": {
+    vi: "Sao chép từ {name}",
+    en: "Copy from {name}",
+  },
+  "env.create": { vi: "Tạo", en: "Create" },
+  "env.createdToast": { vi: "Đã tạo {name}.", en: "Created {name}." },
+  "env.renameFile": { vi: "Đổi tên tệp", en: "Rename file" },
+  "env.renameFileTitle": { vi: "Đổi tên tệp env", en: "Rename env file" },
+  "env.renameSame": {
+    vi: "Tên mới phải khác tên hiện tại.",
+    en: "New name must be different from the current name.",
+  },
+  "env.renamedFileToast": {
+    vi: "Đã đổi tên tệp env thành {name}.",
+    en: "Renamed env file to {name}.",
+  },
+  "env.deleteFile": { vi: "Xóa tệp env", en: "Delete env file" },
+  "env.deleteTitle": { vi: "Xóa {name}?", en: "Delete {name}?" },
+  "env.deleteMessage": {
+    vi: "Một bản sao Time Machine sẽ được lưu trước khi xóa tệp này.",
+    en: "A Time Machine backup will be saved before deleting this file.",
+  },
+  "env.deletedToast": { vi: "Đã xóa {name}.", en: "Deleted {name}." },
+  "env.history": { vi: "Lịch sử", en: "History" },
+  "env.historyTitle": { vi: "Lịch sử tệp env", en: "Env file history" },
+  "env.historySnapshots": { vi: "Bản chụp", en: "Snapshots" },
+  "env.historyDiffHint": {
+    vi: "Bản sao (cũ) bên trái, tệp hiện tại bên phải.",
+    en: "Backup (old) on the left, current file on the right.",
+  },
+  "env.noBackups": {
+    vi: "Chưa có bản sao nào cho tệp này.",
+    en: "No backups for this file yet.",
+  },
+  "env.restoreConfirm": { vi: "Khôi phục", en: "Restore" },
+  "env.restoreConfirmTitle": {
+    vi: "Khôi phục bản chụp tệp env này?",
+    en: "Restore this env file snapshot?",
+  },
+  "env.restoreConfirmMessage": {
+    vi: "Khôi phục bản chụp lúc {time}? Tệp hiện tại sẽ được sao lưu trước.",
+    en: "Restore the snapshot from {time}? The current file will be backed up first.",
+  },
+  "env.restoredToast": {
+    vi: "Đã khôi phục tệp env từ bản chụp.",
+    en: "Restored env file from snapshot.",
+  },
+  "env.compare": { vi: "So sánh", en: "Compare" },
+  "env.compareTitle": { vi: "So sánh tệp env", en: "Compare env files" },
+  "env.compareAgainst": { vi: "So sánh với", en: "Compare with" },
+  "env.compareNoTargets": {
+    vi: "Dự án này không có tệp env khác để so sánh.",
+    en: "This project has no other env file to compare with.",
+  },
+  "env.compareMatched": {
+    vi: "{count} khóa trùng khớp",
+    en: "{count} matching key(s)",
+  },
+  "env.compareMissingCount": {
+    vi: "{count} khóa thiếu",
+    en: "{count} missing",
+  },
+  "env.compareExtraCount": {
+    vi: "{count} khóa thừa",
+    en: "{count} extra",
+  },
+  "env.compareEmptyCount": {
+    vi: "{count} giá trị trống",
+    en: "{count} empty",
+  },
+  "env.compareNoDiff": {
+    vi: "Không có khác biệt khóa giữa hai tệp.",
+    en: "No key differences found between these files.",
+  },
+  "env.compareMissingTitle": {
+    vi: "Thiếu trong tệp này",
+    en: "Missing in this file",
+  },
+  "env.compareMissingHint": {
+    vi: "Khóa có trong tệp được so sánh nhưng không có ở đây.",
+    en: "Keys defined in the compared file but missing here.",
+  },
+  "env.compareExtraTitle": {
+    vi: "Thừa trong tệp này",
+    en: "Extra in this file",
+  },
+  "env.compareExtraHint": {
+    vi: "Khóa có ở đây nhưng không có trong tệp được so sánh.",
+    en: "Keys defined here but not in the compared file.",
+  },
+  "env.compareEmptyTitle": {
+    vi: "Giá trị trống trong tệp này",
+    en: "Empty values in this file",
+  },
+  "env.restartNeeded": {
+    vi: "Cần khởi động lại — hãy khởi động lại ứng dụng/dịch vụ (PM2, systemd hoặc Docker Compose) để nạp giá trị mới.",
+    en: "Restart required — restart the app/service (PM2, systemd, or Docker Compose) so it loads the new values.",
+  },
+  "env.openServices": { vi: "Dịch vụ", en: "Services" },
 };
 
 export type TranslationValues = Record<string, string | number>;

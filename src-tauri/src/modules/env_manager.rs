@@ -105,6 +105,23 @@ pub struct EnvIssue {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvSearchMatch {
+    pub project_name: String,
+    pub project_path: String,
+    pub env_file: String,
+    pub key: String,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvSearchResult {
+    pub matches: Vec<EnvSearchMatch>,
+    pub truncated: bool,
+}
+
 fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -520,6 +537,127 @@ pub async fn save_env_file(
     .await?;
     let saved = build_env_file_content(safe_path, content.to_string());
     Ok((saved, write_result.backup_id))
+}
+
+/// Creates a new remote `.env*` file. Fails if it already exists.
+pub async fn create_env_file(
+    pool: &SshPool,
+    db: &Database,
+    server_id: &str,
+    path: &str,
+    content: &str,
+) -> AppResult<EnvFileContent> {
+    let safe_path = validate_env_path(path)?;
+    db.require_file_editing()?;
+    if sftp::path_exists(pool, server_id, safe_path).await? {
+        return Err(AppError::InvalidInput(format!(
+            "Env file already exists: {safe_path}"
+        )));
+    }
+    sftp::write_text_file_with_backup(
+        pool,
+        db,
+        server_id,
+        safe_path,
+        content,
+        "Env manager create",
+    )
+    .await?;
+    Ok(build_env_file_content(safe_path, content.to_string()))
+}
+
+/// Renames a remote `.env*` file, refusing to overwrite an existing target.
+pub async fn rename_env_file(
+    pool: &SshPool,
+    db: &Database,
+    server_id: &str,
+    old_path: &str,
+    new_path: &str,
+) -> AppResult<EnvFileContent> {
+    let old_safe = validate_env_path(old_path)?;
+    let new_safe = validate_env_path(new_path)?;
+    if old_safe == new_safe {
+        return Err(AppError::InvalidInput(
+            "New env file name must be different from the current name.".into(),
+        ));
+    }
+    db.require_file_editing()?;
+    if sftp::path_exists(pool, server_id, new_safe).await? {
+        return Err(AppError::InvalidInput(format!(
+            "Env file already exists: {new_safe}"
+        )));
+    }
+    let content = sftp::read_text_file(pool, server_id, old_safe).await?;
+    sftp::rename(pool, db, server_id, old_safe, new_safe).await?;
+    Ok(build_env_file_content(new_safe, content))
+}
+
+/// Deletes a remote `.env*` file after saving a Time Machine backup of it.
+pub async fn delete_env_file(
+    pool: &SshPool,
+    db: &Database,
+    server_id: &str,
+    path: &str,
+) -> AppResult<Option<String>> {
+    let safe_path = validate_env_path(path)?;
+    db.require_file_editing()?;
+    let current = sftp::read_text_file(pool, server_id, safe_path).await?;
+    let backup_id = db.save_config_backup(server_id, safe_path, &current, "Env manager delete")?;
+    sftp::delete_entry(pool, server_id, safe_path, false).await?;
+    Ok(backup_id)
+}
+
+const SEARCH_MATCH_LIMIT: usize = 200;
+
+/// Searches key names across all discovered `.env*` files. Values are never
+/// included in the result; unreadable files are skipped.
+pub async fn search_keys(
+    pool: &SshPool,
+    server_id: &str,
+    query: &str,
+) -> AppResult<EnvSearchResult> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Ok(EnvSearchResult {
+            matches: Vec::new(),
+            truncated: false,
+        });
+    }
+    if needle.chars().count() > 128 {
+        return Err(AppError::InvalidInput(
+            "Search query is too long (max 128 characters).".into(),
+        ));
+    }
+
+    let scan = scan_projects(pool, server_id).await?;
+    let mut matches = Vec::new();
+    let mut truncated = false;
+
+    'projects: for project in scan.projects {
+        for env_file in project.env_files {
+            let Ok(content) = sftp::read_text_file(pool, server_id, &env_file.path).await else {
+                continue;
+            };
+            let (entries, _) = parse_env_content(&content);
+            for entry in entries {
+                if entry.key.to_lowercase().contains(&needle) {
+                    if matches.len() >= SEARCH_MATCH_LIMIT {
+                        truncated = true;
+                        break 'projects;
+                    }
+                    matches.push(EnvSearchMatch {
+                        project_name: project.name.clone(),
+                        project_path: project.path.clone(),
+                        env_file: env_file.path.clone(),
+                        key: entry.key,
+                        line: entry.line,
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(EnvSearchResult { matches, truncated })
 }
 
 #[cfg(test)]
