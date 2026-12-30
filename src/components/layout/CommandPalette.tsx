@@ -99,7 +99,7 @@ export const CommandPalette: React.FC = () => {
       { id: "nav-keys", label: t("sec.keys"), subtitle: "Ed25519 / OpenSSH", group: gSec, icon: KeyRound, onSelect: () => setActiveSection("keys") },
       { id: "nav-audit", label: t("sec.audit"), subtitle: translate(lang, "commandPalette.localActionHistory"), group: gSec, icon: ScrollText, onSelect: () => setActiveSection("audit") },
       { id: "nav-settings", label: t("sec.settings"), subtitle: translate(lang, "commandPalette.languageAutoLockPasswordNpvault"), group: gSys, icon: Settings, onSelect: () => setActiveSection("settings") },
-      { id: "nav-about", label: t("sec.about"), subtitle: "Thiệu Trung Kiên · GitHub · Facebook", group: gSys, icon: Info, onSelect: () => setActiveSection("about") },
+      { id: "nav-about", label: t("sec.about"), subtitle: "Hung (DarqPL) · GitHub", group: gSys, icon: Info, onSelect: () => setActiveSection("about") },
       { id: "action-lock", label: t("nav.lockVault"), subtitle: translate(lang, "commandPalette.clearKeyAndCloseSshSessions"), group: gSec, icon: Lock, onSelect: () => void lockVault() },
     ];
 

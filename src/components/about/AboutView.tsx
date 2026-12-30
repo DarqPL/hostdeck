@@ -9,8 +9,6 @@ import {
   ExternalLink,
   Github,
   LifeBuoy,
-  Mail,
-  Globe,
   User,
 } from "lucide-react";
 import { api } from "../../lib/api";
@@ -18,11 +16,9 @@ import { useAppStore } from "../../stores/appStore";
 import { ProductMark } from "../product-brand/ProductMark";
 
 import { installedVersion as APP_VERSION, releasesUrl as RELEASES_URL } from "../../lib/appUpdates";
-const REPO_URL = "https://github.com/trgcghai/hostdeck";
-const ISSUES_URL = "https://github.com/trgcghai/hostdeck/issues/new";
-const GITHUB_AUTHOR_URL = "https://github.com/trgcghai";
-const PORTFOLIO_URL = "https://haidev.id.vn";
-const AUTHOR_EMAIL = "conghai.tpma@gmail.com";
+const REPO_URL = "https://github.com/DarqPL/hostdeck";
+const ISSUES_URL = "https://github.com/DarqPL/hostdeck/issues/new";
+const GITHUB_AUTHOR_URL = "https://github.com/DarqPL";
 
 export const AboutView: React.FC = () => {
   const { lang, pushToast } = useAppStore();
@@ -51,26 +47,10 @@ export const AboutView: React.FC = () => {
     {
       key: "github",
       label: "GitHub",
-      value: "github.com/trgcghai",
+      value: "github.com/DarqPL",
       copyVal: GITHUB_AUTHOR_URL,
       url: GITHUB_AUTHOR_URL,
       icon: Github,
-    },
-    {
-      key: "portfolio",
-      label: translate(lang, "about.portfolio"),
-      value: "haidev.id.vn",
-      copyVal: PORTFOLIO_URL,
-      url: PORTFOLIO_URL,
-      icon: Globe,
-    },
-    {
-      key: "email",
-      label: "Email",
-      value: AUTHOR_EMAIL,
-      copyVal: AUTHOR_EMAIL,
-      url: `mailto:${AUTHOR_EMAIL}`,
-      icon: Mail,
     },
   ];
 
@@ -78,7 +58,7 @@ export const AboutView: React.FC = () => {
     {
       key: "issues",
       title: translate(lang, "about.reportABugRequestFeature"),
-      sub: "github.com/trgcghai/hostdeck/issues",
+      sub: "github.com/DarqPL/hostdeck/issues",
       url: ISSUES_URL,
       icon: Bug,
     },
@@ -92,7 +72,7 @@ export const AboutView: React.FC = () => {
     {
       key: "docs",
       title: translate(lang, "about.documentationMcpSetupGuide"),
-      sub: "github.com/trgcghai/hostdeck",
+      sub: "github.com/DarqPL/hostdeck",
       url: REPO_URL,
       icon: BookOpen,
     },
@@ -156,7 +136,7 @@ export const AboutView: React.FC = () => {
                 <User className="size-3.5 text-primary" />
                 <span>{translate(lang, "about.author")}</span>
               </div>
-              <span className="text-xs font-medium text-foreground">trgcghai</span>
+              <span className="text-xs font-medium text-foreground">DarqPL</span>
             </div>
 
             <div className="space-y-2">

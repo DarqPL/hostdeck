@@ -16,13 +16,23 @@
 ## Tải về & Yêu cầu
 
 - **Hệ điều hành**: Windows 10 / 11 (64-bit, có sẵn Microsoft Edge WebView2).
-- **Cài đặt**: Tải bản chạy trực tiếp 1 file `hostdeck-portable-x64.exe` hoặc bộ cài Windows (`.exe` / `.msi`) tại mục [Releases](https://github.com/ttkienn/hostdeck/releases).
+- **Cài đặt**: Tải bản chạy trực tiếp 1 file `hostdeck-portable-x64.exe` hoặc bộ cài Windows (`.exe` / `.msi`) tại mục [Releases](https://github.com/DarqPL/hostdeck/releases).
 - **VPS hỗ trợ**: Linux (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Alpine...) kết nối qua SSH (Password, Private Key, Ed25519 hoặc ProxyJump/Bastion).
 - **Ngôn ngữ & Giao diện**: Tiếng Việt / English, chế độ Tối / Sáng, nút che toàn bộ IP trên UI khi chụp màn hình.
 
 ## Sơ đồ hoạt động
 
 ![Sơ đồ hoạt động Hostdeck](docs/architecture.png)
+
+## Có gì mới trong 1.4.0
+
+![Tổng quan tính năng Hostdeck v1.4.0](docs/releases/v1.4.0-banner.png)
+
+- **Quản lý phiên Tmux**: quản lý phiên, cửa sổ, khung, gắn vào tab Terminal, xem trước khung trực tiếp có màu, phím nhanh và lịch sử nhập.
+- **Trình duyệt tệp thông minh hơn**: tính dung lượng thư mục nền với hiển thị dần và bộ nhớ đệm, sắp xếp theo tên hoặc dung lượng.
+- **Quản lý `.env`**: tìm tệp env của dự án, sửa với kiểm tra xung đột và bản sao Time Machine, tạo/sao chép/đổi tên/xóa, so sánh tệp, xem lịch sử/khôi phục, tìm khóa giữa các dự án và nhắc khởi động lại.
+
+Xem [CHANGELOG.md](CHANGELOG.md) để biết chi tiết.
 
 ## Tính năng
 
@@ -216,6 +226,6 @@ File thực thi xuất ra tại `src-tauri/target/release/nodepilot.exe`. Để 
 
 ## Author
 
-- **Thiệu Trung Kiên**
-- GitHub: [github.com/ttkienn](https://github.com/ttkienn)
-- Facebook: [facebook.com/ttkiennn](https://www.facebook.com/ttkiennn/)
+- **Hung (DarqPL)**
+- GitHub: [github.com/DarqPL](https://github.com/DarqPL)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)

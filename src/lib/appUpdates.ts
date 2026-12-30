@@ -2,7 +2,7 @@ import { gt, prerelease, valid } from "semver";
 import { version as installedVersion } from "../../package.json";
 
 export { installedVersion };
-export const releaseRepository = import.meta.env.VITE_RELEASE_REPOSITORY || "trgcghai/hostdeck";
+export const releaseRepository = import.meta.env.VITE_RELEASE_REPOSITORY || "DarqPL/hostdeck";
 export const releasesUrl = `https://github.com/${releaseRepository}/releases`;
 
 export async function latestUpdate(): Promise<string | null> {

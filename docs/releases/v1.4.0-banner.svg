@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0f17"/>
+      <stop offset="55%" stop-color="#0d1220"/>
+      <stop offset="100%" stop-color="#101827"/>
+    </linearGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="accentLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="1050" cy="40" r="260" fill="url(#glow1)"/>
+  <circle cx="120" cy="620" r="280" fill="url(#glow2)"/>
+  <g opacity="0.07" stroke="#ffffff" stroke-width="1">
+    <path d="M0 105 H1200 M0 210 H1200 M0 315 H1200 M0 420 H1200 M0 525 H1200"/>
+    <path d="M100 0 V630 M300 0 V630 M500 0 V630 M700 0 V630 M900 0 V630 M1100 0 V630"/>
+  </g>
+
+  <!-- Header -->
+  <rect x="60" y="44" width="52" height="52" rx="14" fill="url(#logo)"/>
+  <text x="86" y="79" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" fill="#ffffff" text-anchor="middle">H</text>
+  <text x="128" y="73" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" fill="#ffffff">Hostdeck</text>
+  <rect x="284" y="48" width="84" height="30" rx="15" fill="#0f2b25" stroke="#34d399" stroke-opacity="0.55"/>
+  <text x="326" y="68" font-family="Consolas, monospace" font-size="15" font-weight="700" fill="#6ee7b7" text-anchor="middle">v1.4.0</text>
+  <text x="1140" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#94a3b8" text-anchor="end">Windows · Linux VPS · Agentless SSH</text>
+
+  <!-- Headline -->
+  <text x="60" y="170" font-family="Segoe UI, Arial, sans-serif" font-size="45" font-weight="700" fill="#f8fafc">Tmux, smarter files &amp; .env management</text>
+  <text x="60" y="210" font-family="Segoe UI, Arial, sans-serif" font-size="19" fill="#94a3b8">A powerful local-first desktop app for managing Linux servers from Windows.</text>
+  <rect x="60" y="232" width="260" height="5" rx="2.5" fill="url(#accentLine)"/>
+
+  <!-- Card 1: Tmux -->
+  <g filter="url(#cardShadow)">
+    <rect x="60" y="272" width="340" height="252" rx="18" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+  </g>
+  <rect x="84" y="298" width="44" height="44" rx="12" fill="#0e2a30"/>
+  <text x="106" y="328" font-family="Consolas, monospace" font-size="22" font-weight="700" fill="#22d3ee" text-anchor="middle">&gt;_</text>
+  <text x="142" y="326" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">Tmux Session Manager</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#cbd5e1">
+    <circle cx="96" cy="372" r="3" fill="#22d3ee"/><text x="110" y="377">Sessions, windows &amp; panes</text>
+    <circle cx="96" cy="402" r="3" fill="#22d3ee"/><text x="110" y="407">Attach in terminal tabs</text>
+    <circle cx="96" cy="432" r="3" fill="#22d3ee"/><text x="110" y="437">Live colored pane preview</text>
+    <circle cx="96" cy="462" r="3" fill="#22d3ee"/><text x="110" y="467">Special keys &amp; input history</text>
+  </g>
+
+  <!-- Card 2: Files -->
+  <g filter="url(#cardShadow)">
+    <rect x="430" y="272" width="340" height="252" rx="18" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+  </g>
+  <rect x="454" y="298" width="44" height="44" rx="12" fill="#221c3a"/>
+  <text x="476" y="328" font-family="Consolas, monospace" font-size="20" font-weight="700" fill="#a78bfa" text-anchor="middle">▤</text>
+  <text x="512" y="326" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">Smarter File Browsers</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#cbd5e1">
+    <circle cx="466" cy="372" r="3" fill="#a78bfa"/><text x="480" y="377">Folder sizes in background</text>
+    <circle cx="466" cy="402" r="3" fill="#a78bfa"/><text x="480" y="407">Progressive loading + cache</text>
+    <circle cx="466" cy="432" r="3" fill="#a78bfa"/><text x="480" y="437">Sort by name or size</text>
+    <circle cx="466" cy="462" r="3" fill="#a78bfa"/><text x="480" y="467">Local &amp; VPS panes side-by-side</text>
+  </g>
+
+  <!-- Card 3: Env -->
+  <g filter="url(#cardShadow)">
+    <rect x="800" y="272" width="340" height="252" rx="18" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+  </g>
+  <rect x="824" y="298" width="44" height="44" rx="12" fill="#0f2b25"/>
+  <text x="846" y="327" font-family="Consolas, monospace" font-size="19" font-weight="700" fill="#34d399" text-anchor="middle">{ }</text>
+  <text x="882" y="326" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">.env Manager</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#cbd5e1">
+    <circle cx="836" cy="372" r="3" fill="#34d399"/><text x="850" y="377">Discover project .env files</text>
+    <circle cx="836" cy="402" r="3" fill="#34d399"/><text x="850" y="407">Masked keys + raw editor</text>
+    <circle cx="836" cy="432" r="3" fill="#34d399"/><text x="850" y="437">Backups, compare &amp; rollback</text>
+    <circle cx="836" cy="462" r="3" fill="#34d399"/><text x="850" y="467">Search keys across projects</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="60" y="582" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#94a3b8">Local-first · Encrypted vault · English &amp; Vietnamese</text>
+  <text x="1140" y="582" font-family="Consolas, monospace" font-size="15" fill="#cbd5e1" text-anchor="end">github.com/DarqPL/hostdeck</text>
+</svg>
