@@ -16,6 +16,7 @@ use tauri::Manager;
 use crate::db::Database;
 use crate::mock_vps::DemoVpsManager;
 use crate::modules::mcp_server::McpLocalServer;
+use crate::modules::safe_mode::{SafeMode, SAFE_MODE_MESSAGE};
 use crate::monitor::MonitorCache;
 use crate::ssh::pool::SshPool;
 use crate::ssh::terminal::TerminalManager;
@@ -32,6 +33,25 @@ pub struct AppState {
     pub monitor: Arc<MonitorCache>,
     pub demo_vps: DemoVpsManager,
     pub mcp_server: McpLocalServer,
+    pub safe_mode: SafeMode,
+}
+
+type IpcHandler = Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync>;
+
+/// Rejects server-changing commands while Safe Mode is on, before they reach their handler.
+fn guard_safe_mode(handler: IpcHandler) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync {
+    move |invoke| {
+        let blocked = invoke
+            .message
+            .webview()
+            .try_state::<AppState>()
+            .is_some_and(|st| st.safe_mode.blocks(invoke.message.command()));
+        if blocked {
+            invoke.resolver.reject(SAFE_MODE_MESSAGE);
+            return true;
+        }
+        handler(invoke)
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -49,19 +69,21 @@ pub fn run() {
                 .expect("Failed to resolve Tauri app_data_dir");
             let db_path = data_dir.join("nodepilot.db");
             let db = Database::open(&db_path).expect("Failed to initialize Hostdeck SQLite DB");
-            let mcp_server = McpLocalServer::default();
+            let safe_mode = SafeMode::default();
+            let mcp_server = McpLocalServer::with_safe_mode(safe_mode.clone());
             mcp_server.set_app_handle(app.handle().clone());
 
             app.manage(AppState {
                 db: Arc::new(db),
                 vault: Arc::new(VaultState::default()),
-                ssh_pool: Arc::new(SshPool::default()),
+                ssh_pool: Arc::new(SshPool::new_locked()),
                 auto_connect_task: Default::default(),
                 terminals: TerminalManager::default(),
                 tunnels: Arc::new(TunnelManager::default()),
                 monitor: Arc::new(MonitorCache::default()),
                 demo_vps: DemoVpsManager::default(),
                 mcp_server,
+                safe_mode,
             });
 
             // Native System Tray (keeps MCP Server & SSH Tunnels alive in background)
@@ -123,7 +145,8 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guard_safe_mode(Box::new(tauri::generate_handler![
+            commands::safe_mode_set,
             commands::vault_status,
             commands::vault_setup,
             commands::vault_unlock,
@@ -315,7 +338,59 @@ pub fn run() {
             commands::local_read_file_base64,
             commands::local_open_path,
             commands::open_external_url,
-        ])
+            commands::db_list_databases,
+            commands::db_list_tables,
+            commands::db_preview_table,
+            commands::db_run_query,
+            commands::deploy_list_projects,
+            commands::deploy_upsert_project,
+            commands::deploy_delete_project,
+            commands::deploy_inspect_repo,
+            commands::deploy_run_project,
+            commands::uptime_list_monitors,
+            commands::uptime_upsert_monitor,
+            commands::uptime_delete_monitor,
+            commands::uptime_check_now,
+            commands::server_note_get,
+            commands::server_note_save,
+            commands::mcp_list_auto_approve_rules,
+            commands::mcp_add_auto_approve_rule,
+            commands::mcp_delete_auto_approve_rule,
+            commands::security_list_connections,
+            commands::security_users_overview,
+            commands::security_get_authorized_keys,
+            commands::security_save_authorized_keys,
+            commands::security_apply_sshd_hardening,
+            commands::process_kill,
+            commands::sftp_grep_search,
+            commands::sftp_extract_archive,
+            commands::sftp_compress_path,
+            commands::caddy_overview,
+            commands::caddy_save_config,
+            commands::vpn_overview,
+            commands::app_check_update,
+            commands::terminal_append_session_log,
+            commands::terminal_open_logs_dir,
+            commands::backup_default_local_dir,
+            commands::backup_open_local_dir,
+            commands::backup_list_local_files,
+            commands::backup_pull_run_to_local,
+            commands::backup_restore_from_local,
+            commands::db_discover_services,
+            commands::db_list_connections,
+            commands::db_upsert_connection,
+            commands::db_delete_connection,
+            commands::db_describe_table,
+            commands::db_browse_table,
+            commands::db_update_cell,
+            commands::db_insert_row,
+            commands::db_delete_rows,
+            commands::db_create_database,
+            commands::db_table_maintenance,
+            commands::db_export_sql,
+            commands::db_redis_set_key,
+            commands::db_redis_delete_key,
+        ])))
         .run(tauri::generate_context!())
         .expect("error while running NodePilot application");
 }
@@ -363,6 +438,8 @@ mod integration_tests {
                         passphrase: None,
                         ssh_key_id: None,
                         jump_server_id: None,
+                        cloudflare_tunnel: false,
+                        cloudflared_path: None,
                         notes: String::new(),
                     },
                     &master_key,
@@ -493,7 +570,7 @@ mod integration_tests {
         std::fs::write(&destination, b"keep this").unwrap();
         assert!(sftp::download_file(&pool, &db, &server_id, &remote, local).await.is_err());
         assert_eq!(std::fs::read(&destination).unwrap(), b"keep this");
-        sftp::delete_entry(&pool, &server_id, &remote, false).await.unwrap();
+        sftp::delete_entry(&pool, &server_id, &remote).await.unwrap();
         std::fs::remove_file(source).unwrap();
         std::fs::remove_file(destination).unwrap();
 
@@ -505,16 +582,17 @@ mod integration_tests {
         let updated = orig.replace("worker_connections 2048;", "worker_connections 4096;");
         let path = "/etc/nginx/nginx.conf";
         let blocked = sftp::write_text_file_with_backup(
-            &pool, &db, &server_id, path, &updated, "blocked edit",
+            &pool, &db, &master_key, &server_id, path, &updated, "blocked edit",
         ).await;
         assert!(matches!(blocked, Err(crate::error::AppError::Localized { key: "files.readOnlyError", .. })));
         assert_eq!(sftp::read_text_file(&pool, &server_id, path).await.unwrap(), orig);
-        assert!(db.list_config_backups(&server_id, Some(path)).unwrap().is_empty());
+        assert!(db.list_config_backups(&master_key, &server_id, Some(path)).unwrap().is_empty());
         settings.file_access = FileAccess::Full;
         db.save_app_settings(&settings).unwrap();
         let write_res = sftp::write_text_file_with_backup(
             &pool,
             &db,
+            &master_key,
             &server_id,
             "/etc/nginx/nginx.conf",
             &updated,
@@ -530,7 +608,7 @@ mod integration_tests {
         assert!(reread.contains("worker_connections 4096;"));
 
         // Verify Config Time-Machine backup content matches original
-        let backup = db.get_config_backup(&backup_id).unwrap();
+        let backup = db.get_config_backup(&master_key, &backup_id).unwrap();
         assert_eq!(backup.content, orig);
 
         // 7. Phase 2 E2E: Systemd Services & Log Center
@@ -678,6 +756,7 @@ mod integration_tests {
         modules::proxy::create_or_update_site(
             &pool,
             &db,
+            &master_key,
             &server_id,
             &modules::proxy::CreateProxySiteInput {
                 site_name: "billing.conf".into(),
@@ -718,6 +797,7 @@ mod integration_tests {
                 docker_container: "demo-postgres".into(),
                 db_user: "postgres".into(),
                 dest_dir: "/var/backups/nodepilot".into(),
+                local_dir: String::new(),
                 rclone_remote: String::new(),
                 keep_last: 5,
             })
@@ -855,6 +935,7 @@ mod integration_tests {
                 default_monitor_interval_secs: 5,
                 terminal_font_size: 14,
                 default_ssh_timeout_secs: 20,
+                confirm_dangerous_commands: true,
                 minimize_to_tray: false,
                 auto_connect_on_unlock: true,
                 run_snippets_directly: true,
@@ -1141,6 +1222,7 @@ mod integration_tests {
         let (saved, backup_id) = modules::env_manager::save_env_file(
             &pool,
             &db,
+            &rotated_key,
             &server_id,
             env_path,
             &env_updated,
@@ -1155,7 +1237,9 @@ mod integration_tests {
             .iter()
             .any(|e| e.key == "FEATURE_FLAG" && e.value == "enabled"));
         let backup_id = backup_id.expect("env save created Time Machine backup");
-        let backup = db.get_config_backup(&backup_id).expect("env backup stored");
+        let backup = db
+            .get_config_backup(&rotated_key, &backup_id)
+            .expect("env backup stored");
         assert_eq!(backup.content, env_before.content);
         assert_eq!(backup.note, "Env manager edit");
         assert_eq!(backup.remote_path, env_path);
@@ -1170,6 +1254,7 @@ mod integration_tests {
         let stale = modules::env_manager::save_env_file(
             &pool,
             &db,
+            &rotated_key,
             &server_id,
             env_path,
             "NODE_ENV=staging\n",
@@ -1188,7 +1273,7 @@ mod integration_tests {
             "stale save must not overwrite the file"
         );
         let backups_after_conflict = db
-            .list_config_backups(&server_id, Some(env_path))
+            .list_config_backups(&rotated_key, &server_id, Some(env_path))
             .expect("list env backups");
         assert_eq!(backups_after_conflict.len(), 1);
 
@@ -1201,6 +1286,7 @@ mod integration_tests {
         assert!(modules::env_manager::save_env_file(
             &pool,
             &db,
+            &rotated_key,
             &server_id,
             "/opt/nodepilot-demo/notes.txt",
             "x",
@@ -1214,6 +1300,7 @@ mod integration_tests {
         let created = modules::env_manager::create_env_file(
             &pool,
             &db,
+            &rotated_key,
             &server_id,
             staging_path,
             "STAGING_ONLY=1\nEMPTY_FLAG=\n",
@@ -1228,6 +1315,7 @@ mod integration_tests {
         assert!(modules::env_manager::create_env_file(
             &pool,
             &db,
+            &rotated_key,
             &server_id,
             staging_path,
             "DUP=1\n",
@@ -1277,14 +1365,14 @@ mod integration_tests {
             .expect("empty search");
         assert!(empty_search.matches.is_empty());
 
-        modules::env_manager::delete_env_file(&pool, &db, &server_id, renamed_path)
+        modules::env_manager::delete_env_file(&pool, &db, &rotated_key, &server_id, renamed_path)
             .await
             .expect("delete env file");
         assert!(!sftp::path_exists(&pool, &server_id, renamed_path)
             .await
             .expect("deleted env file removed"));
         let delete_backups = db
-            .list_config_backups(&server_id, Some(renamed_path))
+            .list_config_backups(&rotated_key, &server_id, Some(renamed_path))
             .expect("list delete backup");
         assert_eq!(delete_backups.len(), 1);
         assert_eq!(delete_backups[0].note, "Env manager delete");

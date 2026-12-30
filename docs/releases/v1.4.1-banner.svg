@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0f17"/>
+      <stop offset="55%" stop-color="#0d1220"/>
+      <stop offset="100%" stop-color="#101827"/>
+    </linearGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="accentLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="1050" cy="40" r="260" fill="url(#glow1)"/>
+  <circle cx="120" cy="620" r="280" fill="url(#glow2)"/>
+  <g opacity="0.07" stroke="#ffffff" stroke-width="1">
+    <path d="M0 105 H1200 M0 210 H1200 M0 315 H1200 M0 420 H1200 M0 525 H1200"/>
+    <path d="M100 0 V630 M300 0 V630 M500 0 V630 M700 0 V630 M900 0 V630 M1100 0 V630"/>
+  </g>
+
+  <!-- Header -->
+  <rect x="60" y="44" width="52" height="52" rx="14" fill="url(#logo)"/>
+  <text x="86" y="79" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" fill="#ffffff" text-anchor="middle">H</text>
+  <text x="128" y="73" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" fill="#ffffff">Hostdeck</text>
+  <rect x="284" y="48" width="84" height="30" rx="15" fill="#0f2b25" stroke="#34d399" stroke-opacity="0.55"/>
+  <text x="326" y="68" font-family="Consolas, monospace" font-size="15" font-weight="700" fill="#6ee7b7" text-anchor="middle">v1.4.1</text>
+  <text x="1140" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#94a3b8" text-anchor="end">Windows · macOS · Linux VPS · Agentless SSH</text>
+
+  <!-- Headline -->
+  <text x="60" y="162" font-family="Segoe UI, Arial, sans-serif" font-size="43" font-weight="700" fill="#f8fafc">Database Studio, local backups &amp; deploy</text>
+  <text x="60" y="196" font-family="Segoe UI, Arial, sans-serif" font-size="18" fill="#94a3b8">Upstream v1.2.2 features ported to the fork — plus Tmux, .env Manager, Podman &amp; signed updates.</text>
+  <rect x="60" y="216" width="260" height="5" rx="2.5" fill="url(#accentLine)"/>
+
+  <!-- Card 1: Database Studio -->
+  <g filter="url(#cardShadow)">
+    <rect x="60" y="254" width="340" height="268" rx="18" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+  </g>
+  <rect x="84" y="280" width="44" height="44" rx="12" fill="#0e2a30"/>
+  <text x="106" y="310" font-family="Consolas, monospace" font-size="22" font-weight="700" fill="#22d3ee" text-anchor="middle">DB</text>
+  <text x="142" y="308" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">Database Studio</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#cbd5e1">
+    <circle cx="96" cy="354" r="3" fill="#22d3ee"/><text x="110" y="359">MySQL, PostgreSQL &amp; Redis</text>
+    <circle cx="96" cy="384" r="3" fill="#22d3ee"/><text x="110" y="389">Auto-detect host &amp; Docker</text>
+    <circle cx="96" cy="414" r="3" fill="#22d3ee"/><text x="110" y="419">Data grid, SQL console, Redis</text>
+    <circle cx="96" cy="444" r="3" fill="#22d3ee"/><text x="110" y="449">Export CSV / JSON / SQL dump</text>
+    <circle cx="96" cy="474" r="3" fill="#22d3ee"/><text x="110" y="479">Encrypted connection profiles</text>
+  </g>
+
+  <!-- Card 2: Local PC Backups -->
+  <g filter="url(#cardShadow)">
+    <rect x="430" y="254" width="340" height="268" rx="18" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+  </g>
+  <rect x="454" y="280" width="44" height="44" rx="12" fill="#221c3a"/>
+  <text x="476" y="310" font-family="Consolas, monospace" font-size="20" font-weight="700" fill="#a78bfa" text-anchor="middle">PC</text>
+  <text x="512" y="308" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">Local PC Backups</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#cbd5e1">
+    <circle cx="466" cy="354" r="3" fill="#a78bfa"/><text x="480" y="359">Folder tar.gz &amp; DB backups</text>
+    <circle cx="466" cy="384" r="3" fill="#a78bfa"/><text x="480" y="389">Auto-save archives to your PC</text>
+    <circle cx="466" cy="414" r="3" fill="#a78bfa"/><text x="480" y="419">Restore from a local file</text>
+    <circle cx="466" cy="444" r="3" fill="#a78bfa"/><text x="480" y="449">Organized per VPS + pruning</text>
+    <circle cx="466" cy="474" r="3" fill="#a78bfa"/><text x="480" y="479">Open backups in Explorer</text>
+  </g>
+
+  <!-- Card 3: Deploy, Safety & More -->
+  <g filter="url(#cardShadow)">
+    <rect x="800" y="254" width="340" height="268" rx="18" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+  </g>
+  <rect x="824" y="280" width="44" height="44" rx="12" fill="#0f2b25"/>
+  <text x="846" y="310" font-family="Consolas, monospace" font-size="20" font-weight="700" fill="#34d399" text-anchor="middle">&#9670;</text>
+  <text x="882" y="308" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#f8fafc">Deploy, Safety &amp; SSH</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#cbd5e1">
+    <circle cx="836" cy="354" r="3" fill="#34d399"/><text x="850" y="359">Git deploy, uptime &amp; runbooks</text>
+    <circle cx="836" cy="384" r="3" fill="#34d399"/><text x="850" y="389">Safe Mode, DDoS &amp; UFW block</text>
+    <circle cx="836" cy="414" r="3" fill="#34d399"/><text x="850" y="419">Linux users, SSHD &amp; Caddy/VPN</text>
+    <circle cx="836" cy="444" r="3" fill="#34d399"/><text x="850" y="449">Terminal history, recording, PPK</text>
+    <circle cx="836" cy="474" r="3" fill="#34d399"/><text x="850" y="479">Remote grep, archive &amp; folder sync</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="60" y="582" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#94a3b8">Local-first · Encrypted vault · English &amp; Vietnamese</text>
+  <text x="1140" y="582" font-family="Consolas, monospace" font-size="15" fill="#cbd5e1" text-anchor="end">github.com/DarqPL/hostdeck</text>
+</svg>

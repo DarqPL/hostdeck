@@ -1,6 +1,7 @@
 import { translate } from "../../lib/translations";
 import React, { useState } from "react";
 import { KeyRound, Plus, Copy, Trash2, Upload, Check, Loader2 } from "lucide-react";
+import { PrivateKeyFilePicker } from "./PrivateKeyFilePicker";
 import { useAppStore } from "../../stores/appStore";
 import { api } from "../../lib/api";
 import { extractErrorMessage, formatDateTime } from "../../lib/format";
@@ -12,6 +13,7 @@ export const SshKeysView: React.FC = () => {
   const [name, setName] = useState("");
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
+  const [readingKey, setReadingKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -148,7 +150,7 @@ export const SshKeysView: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || readingKey}
               className="np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium"
             >
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
@@ -178,6 +180,16 @@ export const SshKeysView: React.FC = () => {
               className="np-input h-9 w-full rounded-lg px-3 text-xs"
             />
           </div>
+          <PrivateKeyFilePicker
+            lang={lang} reading={readingKey} disabled={busy || readingKey}
+            onReadingChange={setReadingKey}
+            onError={(message) => { if (message) pushToast("error", message); }}
+            onLoaded={(content, filename) => {
+              setPrivateKey(content);
+              if (!name.trim()) setName(filename);
+              pushToast("success", lang === "vi" ? "Đã đọc file private key." : "Private key file loaded.");
+            }}
+          />
           <div>
             <label className="mb-1 block text-xs text-muted">Private Key *</label>
             <textarea
@@ -210,7 +222,7 @@ export const SshKeysView: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || readingKey}
               className="np-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium"
             >
               {busy ? (

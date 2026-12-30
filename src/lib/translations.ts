@@ -106,8 +106,13 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "sec.audit": { vi: "Lịch sử", en: "History" },
   "sec.settings": { vi: "Cài đặt", en: "Settings" },
   "sec.about": { vi: "Tác giả & Hỗ trợ", en: "About & Support" },
+  "sec.deploy": { vi: "Deploy & Uptime", en: "Deploy & Uptime" },
+  "sec.database": { vi: "Database", en: "Database" },
   "tabs.newTab": { vi: "Mở tab", en: "New tab" },
   "tabs.actions": { vi: "Thao tác với tab", en: "Tab actions" },
+  "tabs.close": { vi: "Đóng tab", en: "Close tab" },
+  "tabs.closeAll": { vi: "Đóng tất cả", en: "Close all tabs" },
+  "tabs.closeAllHint": { vi: "Trở về tab Máy chủ", en: "Return to the Servers tab" },
   "tabs.close.others": { vi: "Đóng các tab khác", en: "Close Others" },
   "tabs.close.left": {
     vi: "Đóng các tab bên trái",
@@ -125,6 +130,7 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "status.sshConnected": { vi: "Online", en: "Online" },
   "status.disconnected": { vi: "Offline", en: "Offline" },
   "status.off": { vi: "Tắt", en: "Off" },
+  "status.autoLock": { vi: "Tự khóa", en: "Auto-lock" },
 
   // VaultGate
   "vault.loading": { vi: "Đang tải...", en: "Loading..." },
@@ -629,6 +635,10 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "aiOps.tools.sftp_write_file": {
     vi: "Ghi tệp trên VPS (tự chụp sao lưu trước khi ghi)",
     en: "Write a remote text/config file via SFTP with automatic Time Machine backup",
+  },
+  "aiOps.tools.db_query_readonly": {
+    vi: "Chạy truy vấn chỉ đọc SQL (SELECT/SHOW) hoặc Redis GET/KEYS",
+    en: "Run read-only SQL (SELECT/SHOW) or Redis GET/KEYS queries",
   },
   "aiOps.tools.exec_command": {
     vi: "Chạy lệnh shell qua SSH (có Command Guard bảo vệ)",
@@ -1610,6 +1620,14 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Tự động kết nối lần lượt các máy chủ đã lưu khi mở khóa kho",
     en: "Connect to saved servers one by one after unlocking the vault",
   },
+  "settings.autoConnectOnUnlockHint": {
+    vi: "Áp dụng từ lần mở khóa tiếp theo. Vẫn hỏi xác nhận khóa máy chủ mới hoặc thay đổi.",
+    en: "Applies on the next unlock. New or changed host keys still require confirmation.",
+  },
+  "settings.confirmDangerousCommands": {
+    vi: "Hỏi lại trước khi xóa / dọn rác",
+    en: "Confirm destructive actions",
+  },
   "settings.minimizeToSystemTrayOnCloseKeepsMcp": {
     vi: "Thu gọn xuống khay hệ thống khi bấm X (giữ MCP Server & SSH Tunnel chạy nền)",
     en: "Minimize to system tray on close (keeps MCP Server & SSH Tunnels running)",
@@ -1639,6 +1657,10 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "vaultGate.atLeast6Characters": {
     vi: "Tối thiểu 6 ký tự.",
     en: "At least 6 characters.",
+  },
+  "vaultGate.atLeast8Characters": {
+    vi: "Tối thiểu 8 ký tự.",
+    en: "At least 8 characters.",
   },
   "appStore.deletedServerName": {
     vi: "Đã xóa máy chủ {name}.",

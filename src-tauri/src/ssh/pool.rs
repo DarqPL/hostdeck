@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use russh::client::{self, AuthResult, Handle, Msg};
 use russh::keys::{decode_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh::{ChannelMsg, Disconnect};
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 
 use crate::db::Database;
 use crate::error::{AppError, AppResult};
@@ -16,10 +16,7 @@ use crate::vault::decrypt_string;
 pub enum HostKeyCheckOutcome {
     Trusted(String),
     Unknown(String),
-    Mismatch {
-        presented: String,
-        previous: String,
-    },
+    Mismatch { presented: String, previous: String },
 }
 
 pub struct NodePilotClientHandler {
@@ -77,9 +74,44 @@ pub struct ActiveConnection {
     pub fingerprint: String,
 }
 
-#[derive(Default)]
+struct PendingConnection {
+    server_id: String,
+    cancel: watch::Sender<bool>,
+}
+
+struct PoolState {
+    accepting: bool,
+    conns: HashMap<String, ActiveConnection>,
+    pending: HashMap<String, PendingConnection>,
+}
+
 pub struct SshPool {
-    conns: Mutex<HashMap<String, ActiveConnection>>,
+    state: Arc<StdMutex<PoolState>>,
+}
+
+struct PendingGuard {
+    state: Arc<StdMutex<PoolState>>,
+    id: String,
+}
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.pending.remove(&self.id);
+        }
+    }
+}
+
+impl Default for SshPool {
+    fn default() -> Self {
+        Self {
+            state: Arc::new(StdMutex::new(PoolState {
+                accepting: true,
+                conns: HashMap::new(),
+                pending: HashMap::new(),
+            })),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -90,6 +122,27 @@ enum ConnectionMode {
 }
 
 impl SshPool {
+    pub fn new_locked() -> Self {
+        let pool = Self::default();
+        pool.pause();
+        pool
+    }
+
+    pub fn resume(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.accepting = true;
+        }
+    }
+
+    pub fn pause(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.accepting = false;
+            for attempt in state.pending.values() {
+                attempt.cancel.send_replace(true);
+            }
+        }
+    }
+
     pub async fn auto_connect_servers(
         &self,
         db: &Database,
@@ -99,13 +152,31 @@ impl SshPool {
         on_connected: impl Fn(&str),
     ) {
         for id in server_ids {
-            if self.conns.lock().await.contains_key(&id) {
+            if self
+                .state
+                .lock()
+                .map(|state| state.conns.contains_key(&id))
+                .unwrap_or(true)
+            {
                 continue;
             }
-            let attempt = self.connect(db, master_key, &id, false, ConnectionMode::Automatic);
+            let attempt = self.connect_with_mode(
+                db,
+                master_key,
+                &id,
+                false,
+                true,
+                ConnectionMode::Automatic,
+            );
             if let Ok(Ok(result)) = tokio::time::timeout(timeout, attempt).await {
                 if result.ok {
-                    db.log_audit(Some(&id), "ssh.connect", &id, "ok", "Connected after vault unlock");
+                    db.log_audit(
+                        Some(&id),
+                        "ssh.connect",
+                        &id,
+                        "ok",
+                        "Connected after vault unlock",
+                    );
                     on_connected(&id);
                 }
             }
@@ -113,8 +184,9 @@ impl SshPool {
     }
 
     pub async fn connected_summary(&self) -> HashMap<String, Option<u64>> {
-        let guard = self.conns.lock().await;
-        guard
+        let state = self.state.lock().expect("SSH pool lock poisoned");
+        state
+            .conns
             .iter()
             .map(|(k, v)| (k.clone(), Some(v.latency_ms)))
             .collect()
@@ -124,19 +196,27 @@ impl SshPool {
         &self,
         server_id: &str,
     ) -> AppResult<Arc<Mutex<Handle<NodePilotClientHandler>>>> {
-        let guard = self.conns.lock().await;
-        guard
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| AppError::Ssh("SSH pool lock poisoned".into()))?;
+        if !state.accepting {
+            return Err(AppError::VaultLocked);
+        }
+        state
+            .conns
             .get(server_id)
             .map(|c| Arc::clone(&c.handle))
-            .ok_or_else(|| {
-                AppError::Ssh("Server is not connected. Click Connect first.".into())
-            })
+            .ok_or_else(|| AppError::Ssh("Server is not connected. Click Connect first.".into()))
     }
 
     pub async fn disconnect(&self, server_id: &str) {
         let removed = {
-            let mut guard = self.conns.lock().await;
-            guard.remove(server_id)
+            let mut state = self.state.lock().expect("SSH pool lock poisoned");
+            for attempt in state.pending.values().filter(|p| p.server_id == server_id) {
+                attempt.cancel.send_replace(true);
+            }
+            state.conns.remove(server_id)
         };
         if let Some(conn) = removed {
             let handle = conn.handle.lock().await;
@@ -147,9 +227,10 @@ impl SshPool {
     }
 
     pub async fn disconnect_all(&self) {
+        self.pause();
         let all: Vec<ActiveConnection> = {
-            let mut guard = self.conns.lock().await;
-            guard.drain().map(|(_, v)| v).collect()
+            let mut state = self.state.lock().expect("SSH pool lock poisoned");
+            state.conns.drain().map(|(_, v)| v).collect()
         };
         for conn in all {
             let handle = conn.handle.lock().await;
@@ -169,23 +250,82 @@ impl SshPool {
         trust_host_key: bool,
         keep_in_pool: bool,
     ) -> AppResult<ConnectionTestResult> {
-        let mode = if keep_in_pool { ConnectionMode::Manual } else { ConnectionMode::Test };
-        self.connect(db, master_key, server_id, trust_host_key, mode).await
+        let mode = if keep_in_pool {
+            ConnectionMode::Manual
+        } else {
+            ConnectionMode::Test
+        };
+        self.connect_with_mode(
+            db,
+            master_key,
+            server_id,
+            trust_host_key,
+            keep_in_pool,
+            mode,
+        )
+        .await
     }
 
-    async fn connect(
+    async fn connect_with_mode(
         &self,
         db: &Database,
         master_key: &[u8; 32],
         server_id: &str,
         trust_host_key: bool,
+        keep_in_pool: bool,
+        mode: ConnectionMode,
+    ) -> AppResult<ConnectionTestResult> {
+        let (cancel, mut cancelled) = watch::channel(false);
+        let id = uuid::Uuid::new_v4().to_string();
+        {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| AppError::Ssh("SSH pool lock poisoned".into()))?;
+            if !state.accepting {
+                return Err(AppError::VaultLocked);
+            }
+            state.pending.insert(
+                id.clone(),
+                PendingConnection {
+                    server_id: server_id.into(),
+                    cancel,
+                },
+            );
+        }
+        let _pending = PendingGuard {
+            state: self.state.clone(),
+            id: id.clone(),
+        };
+        tokio::select! {
+            biased;
+            _ = cancelled.changed() => Err(AppError::Ssh("SSH connection cancelled (vault locked or server disconnected).".into())),
+            result = self.connect_attempt(db, master_key, server_id, trust_host_key, keep_in_pool, &id, mode) => result,
+        }
+    }
+
+    async fn connect_attempt(
+        &self,
+        db: &Database,
+        master_key: &[u8; 32],
+        server_id: &str,
+        trust_host_key: bool,
+        keep_in_pool: bool,
+        attempt_id: &str,
         mode: ConnectionMode,
     ) -> AppResult<ConnectionTestResult> {
         let secrets = db.get_server_secrets(server_id)?;
         let start = Instant::now();
 
         let (mut handle, presented_fp) = match self
-            .establish_session(db, master_key, &secrets, trust_host_key, mode != ConnectionMode::Automatic, 0)
+            .establish_session(
+                db,
+                master_key,
+                &secrets,
+                trust_host_key,
+                mode != ConnectionMode::Automatic,
+                0,
+            )
             .await
         {
             Ok(ok) => ok,
@@ -229,30 +369,69 @@ impl SshPool {
         .map(|o| o.stdout.trim().to_string())
         .unwrap_or_default();
 
-        // Persist trusted fingerprint + OS info
-        let _ = db.update_server_host_meta(
-            server_id,
-            Some(&presented_fp),
-            if os_probe.is_empty() {
-                None
-            } else {
-                Some(&os_probe)
-            },
-        );
-
-        if mode != ConnectionMode::Test {
-            if mode == ConnectionMode::Manual {
-                self.disconnect(server_id).await;
+        // Validate and publish under the same lock used by pause/disconnect.
+        // A cancelled connection must never appear in the pool after vault lock.
+        let previous = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| AppError::Ssh("SSH pool lock poisoned".into()))?;
+            if !state.accepting
+                || state
+                    .pending
+                    .get(attempt_id)
+                    .is_none_or(|p| *p.cancel.borrow())
+            {
+                return Err(AppError::Ssh("SSH connection cancelled.".into()));
             }
-            let mut guard = self.conns.lock().await;
-            guard.entry(server_id.to_string()).or_insert_with(|| ActiveConnection {
-                handle: Arc::new(Mutex::new(handle)),
-                latency_ms,
-                fingerprint: presented_fp.clone(),
-            });
-        } else {
-            let _ = handle
-                .disconnect(Disconnect::ByApplication, "Test complete", "en")
+
+            // Persist trusted fingerprint + OS info
+            let _ = db.update_server_host_meta(
+                server_id,
+                Some(&presented_fp),
+                if os_probe.is_empty() {
+                    None
+                } else {
+                    Some(&os_probe)
+                },
+            );
+
+            if keep_in_pool && mode == ConnectionMode::Automatic
+                && state.conns.contains_key(server_id)
+            {
+                // An automatic reconnect must not replace a session the user opened.
+                Some(ActiveConnection {
+                    handle: Arc::new(Mutex::new(handle)),
+                    latency_ms,
+                    fingerprint: presented_fp.clone(),
+                })
+            } else if keep_in_pool {
+                state.conns.insert(
+                    server_id.to_string(),
+                    ActiveConnection {
+                        handle: Arc::new(Mutex::new(handle)),
+                        latency_ms,
+                        fingerprint: presented_fp.clone(),
+                    },
+                )
+            } else {
+                Some(ActiveConnection {
+                    handle: Arc::new(Mutex::new(handle)),
+                    latency_ms,
+                    fingerprint: presented_fp.clone(),
+                })
+            }
+        };
+        if let Some(previous) = previous {
+            let _ = previous
+                .handle
+                .lock()
+                .await
+                .disconnect(
+                    Disconnect::ByApplication,
+                    "Connection replaced or test complete",
+                    "en",
+                )
                 .await;
         }
 
@@ -284,6 +463,12 @@ impl SshPool {
         >,
     > {
         Box::pin(async move {
+            super::cloudflare::validate_config(
+                secrets.cloudflare_tunnel,
+                &secrets.host,
+                secrets.jump_server_id.as_deref(),
+            )
+            .map_err(EstablishError::Other)?;
             if depth > 3 {
                 return Err(EstablishError::Other(AppError::Ssh(
                     "Jump host chain too deep (max 3 hops)".into(),
@@ -305,14 +490,47 @@ impl SshPool {
                 outcome: Arc::clone(&outcome_slot),
             };
 
-            let connect_res = if let Some(ref jump_id) = secrets.jump_server_id {
+            let mut cloudflare_attempt = None;
+            let connect_res = if secrets.cloudflare_tunnel {
+                let (stream, attempt) = super::cloudflare::CloudflareStream::spawn(
+                    &secrets.host,
+                    secrets.cloudflared_path.as_deref(),
+                )
+                .map_err(EstablishError::Other)?;
+                cloudflare_attempt = Some(attempt);
+                tokio::time::timeout(
+                    Duration::from_secs(180),
+                    client::connect_stream(config, stream, handler),
+                ).await.map_err(|_| EstablishError::Other(AppError::Ssh(
+                    "Cloudflare connection timed out after 180 seconds. Complete the Access login in your browser and check the tunnel's SSH route and Access policy.".into(),
+                )))?
+            } else if let Some(ref jump_id) = secrets.jump_server_id {
                 if !jump_id.is_empty() && jump_id != &secrets.id {
                     let jump_secrets = db
                         .get_server_secrets(jump_id)
                         .map_err(EstablishError::Other)?;
                     let (jump_handle, _) = self
-                        .establish_session(db, master_key, &jump_secrets, trust_jump_hosts, trust_jump_hosts, depth + 1)
-                        .await?;
+                        .establish_session(
+                            db,
+                            master_key,
+                            &jump_secrets,
+                            trust_jump_hosts,
+                            trust_jump_hosts,
+                            depth + 1,
+                        )
+                        .await
+                        .map_err(|e| match e {
+                            // Reported as text: the trust prompt would show and save this
+                            // fingerprint as if it belonged to the target server.
+                            EstablishError::HostKeyUnknown(fp)
+                            | EstablishError::HostKeyMismatch { presented: fp, .. } => {
+                                EstablishError::Other(AppError::HostKeyUntrusted(format!(
+                                    "Jump host \"{}\" presented an unverified key ({fp}). Connect to it directly once to check and save its key.",
+                                    jump_secrets.name
+                                )))
+                            }
+                            other => other,
+                        })?;
                     let channel = jump_handle
                         .channel_open_direct_tcpip(
                             secrets.host.clone(),
@@ -382,8 +600,12 @@ impl SshPool {
                             }
                         }
                     }
+                    let detail = cloudflare_attempt.as_ref().map(|attempt| format!(
+                        " via Cloudflare Access. Complete the browser login and check the SSH route/policy. {}",
+                        attempt.diagnostics(),
+                    )).unwrap_or_default();
                     return Err(EstablishError::Other(AppError::Ssh(format!(
-                        "Failed to connect to {}:{}: {err}",
+                        "Failed to connect to {}:{}: {err}{detail}",
                         secrets.host, secrets.port
                     ))));
                 }
@@ -409,7 +631,8 @@ impl SshPool {
                             )))
                         }
                     };
-                    let pw = decrypt_string(master_key, ct, nonce).map_err(EstablishError::Other)?;
+                    let pw =
+                        decrypt_string(master_key, ct, nonce).map_err(EstablishError::Other)?;
                     handle
                         .authenticate_password(secrets.username.clone(), pw)
                         .await
@@ -436,9 +659,14 @@ impl SshPool {
                         }
                         _ => None,
                     };
-                    authenticate_with_pem(&mut handle, &secrets.username, &pem, passphrase.as_deref())
-                        .await
-                        .map_err(EstablishError::Other)?
+                    authenticate_with_pem(
+                        &mut handle,
+                        &secrets.username,
+                        &pem,
+                        passphrase.as_deref(),
+                    )
+                    .await
+                    .map_err(EstablishError::Other)?
                 }
                 "saved_key" => {
                     let key_id = secrets.ssh_key_id.as_deref().ok_or_else(|| {
@@ -449,9 +677,14 @@ impl SshPool {
                     let (pem, passphrase) = db
                         .get_ssh_key_decrypted(key_id, master_key)
                         .map_err(EstablishError::Other)?;
-                    authenticate_with_pem(&mut handle, &secrets.username, &pem, passphrase.as_deref())
-                        .await
-                        .map_err(EstablishError::Other)?
+                    authenticate_with_pem(
+                        &mut handle,
+                        &secrets.username,
+                        &pem,
+                        passphrase.as_deref(),
+                    )
+                    .await
+                    .map_err(EstablishError::Other)?
                 }
                 other => {
                     return Err(EstablishError::Other(AppError::InvalidInput(format!(
@@ -467,6 +700,9 @@ impl SshPool {
                 ))));
             }
 
+            if let Some(attempt) = cloudflare_attempt.as_mut() {
+                attempt.release();
+            }
             Ok((handle, presented_fp))
         })
     }
@@ -528,6 +764,9 @@ async fn authenticate_with_pem(
         .map_err(|e| AppError::Ssh(format!("Public key authentication error: {e}")))
 }
 
+/// Reported for a command ended by a signal, which has no exit status of its own.
+const SIGNAL_EXIT_CODE: u32 = 255;
+
 pub async fn exec_on_handle(
     handle: &mut Handle<NodePilotClientHandler>,
     command: &str,
@@ -552,7 +791,7 @@ async fn read_exec_channel(
 ) -> AppResult<ExecCommandOutput> {
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    let mut exit_code: u32 = 0;
+    let mut exit_code: Option<u32> = None;
 
     let read_future = async {
         while let Some(msg) = channel.wait().await {
@@ -564,7 +803,11 @@ async fn read_exec_channel(
                     }
                 }
                 ChannelMsg::ExitStatus { exit_status } => {
-                    exit_code = exit_status;
+                    exit_code = Some(exit_status);
+                }
+                ChannelMsg::ExitSignal { signal_name, .. } => {
+                    stderr.extend_from_slice(format!("Killed by signal {signal_name:?}\n").as_bytes());
+                    exit_code = Some(SIGNAL_EXIT_CODE);
                 }
                 // EOF ends the output stream. The exit status can still arrive before close.
                 ChannelMsg::Close => break,
@@ -576,10 +819,110 @@ async fn read_exec_channel(
     tokio::time::timeout(Duration::from_secs(timeout_secs), read_future)
         .await
         .map_err(|_| AppError::Ssh(format!("Command timed out after {timeout_secs}s")))?;
+    let exit_code = exit_code.ok_or_else(|| {
+        AppError::Ssh("Connection closed before the command reported its exit status.".into())
+    })?;
 
     Ok(ExecCommandOutput {
         stdout: String::from_utf8_lossy(&stdout).to_string(),
         stderr: String::from_utf8_lossy(&stderr).to_string(),
         exit_code,
     })
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    use crate::models::UpsertServerInput;
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpListener;
+
+    async fn stalled_connection() -> (
+        Arc<SshPool>,
+        String,
+        tokio::task::JoinHandle<AppResult<ConnectionTestResult>>,
+        tokio::net::TcpStream,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let db = Arc::new(Database::open(std::path::Path::new(":memory:")).unwrap());
+        let input: UpsertServerInput = serde_json::from_value(serde_json::json!({
+            "name": "Stalled SSH", "groupName": "Test", "tags": [], "host": "127.0.0.1",
+            "port": listener.local_addr().unwrap().port(), "username": "root", "authType": "password",
+            "password": "test", "notes": ""
+        })).unwrap();
+        let id = db.upsert_server(&input, &[42; 32]).unwrap();
+        let pool = Arc::new(SshPool::default());
+        let (task_pool, task_id) = (pool.clone(), id.clone());
+        let task = tokio::spawn(async move {
+            task_pool
+                .connect_or_test(&db, &[42; 32], &task_id, true, true)
+                .await
+        });
+        let (socket, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        (pool, id, task, socket)
+    }
+
+    async fn assert_cancelled(
+        pool: &SshPool,
+        task: tokio::task::JoinHandle<AppResult<ConnectionTestResult>>,
+        mut socket: tokio::net::TcpStream,
+    ) {
+        assert!(tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err());
+        assert!(pool.connected_summary().await.is_empty());
+        assert!(pool.state.lock().unwrap().pending.is_empty());
+        let mut bytes = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), socket.read_to_end(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn vault_lock_cancels_pending_handshake_and_blocks_new_connections() {
+        let (pool, _, task, socket) = stalled_connection().await;
+        pool.disconnect_all().await;
+        // Unlocking immediately must not revive the cancelled attempt.
+        pool.resume();
+        assert_cancelled(&pool, task, socket).await;
+        pool.pause();
+        assert!(!pool.state.lock().unwrap().accepting);
+        assert!(matches!(
+            pool.get_handle("missing").await,
+            Err(AppError::VaultLocked)
+        ));
+        let db = Database::open(std::path::Path::new(":memory:")).unwrap();
+        assert!(matches!(
+            pool.connect_or_test(&db, &[42; 32], "missing", false, true)
+                .await,
+            Err(AppError::VaultLocked)
+        ));
+        pool.resume();
+        assert!(pool.state.lock().unwrap().accepting);
+    }
+
+    #[tokio::test]
+    async fn disconnect_cancels_only_that_servers_pending_connection() {
+        let (pool, id, task, socket) = stalled_connection().await;
+        pool.disconnect("another-server").await;
+        assert!(!task.is_finished());
+        pool.disconnect(&id).await;
+        assert_cancelled(&pool, task, socket).await;
+        assert!(pool.state.lock().unwrap().accepting);
+    }
+
+    #[tokio::test]
+    async fn dropped_request_removes_pending_registration() {
+        let (pool, _, task, socket) = stalled_connection().await;
+        task.abort();
+        let _ = task.await;
+        assert!(pool.state.lock().unwrap().pending.is_empty());
+        drop(socket);
+    }
 }

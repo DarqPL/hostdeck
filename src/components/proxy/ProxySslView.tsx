@@ -25,6 +25,7 @@ import { api } from "../../lib/api";
 import { extractErrorMessage } from "../../lib/format";
 import type { CloudflareOverview, NginxSite, ProxyOverview } from "../../lib/types";
 import { StatusBadge } from "../ui/Primitives";
+import { CaddyVpnPanel } from "./CaddyVpnPanel";
 
 function appendIngressRule(rawYaml: string, hostname: string, service: string): string {
   const h = hostname.trim();
@@ -55,7 +56,7 @@ export const ProxySslView: React.FC = () => {
   const { t, lang } = useT();
   const server = servers.find((s) => s.id === selectedServerId) ?? null;
 
-  const [provider, setProvider] = useState<"cloudflare" | "nginx">("cloudflare");
+  const [provider, setProvider] = useState<"cloudflare" | "nginx" | "caddy" | "vpn">("cloudflare");
   const [autoSelectedFor, setAutoSelectedFor] = useState<string | null>(null);
 
   // Nginx state
@@ -490,6 +491,24 @@ export const ProxySslView: React.FC = () => {
               />
               <span>Nginx</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setProvider("caddy")}
+              className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors ${
+                provider === "caddy" ? "seg-active" : "text-muted hover:text-foreground"
+              }`}
+            >
+              <span>Caddy</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProvider("vpn")}
+              className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors ${
+                provider === "vpn" ? "seg-active" : "text-muted hover:text-foreground"
+              }`}
+            >
+              <span>Tailscale / WG</span>
+            </button>
           </div>
 
           {provider === "cloudflare" && cf && (
@@ -579,7 +598,7 @@ export const ProxySslView: React.FC = () => {
               <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
             </button>
           </div>
-        ) : (
+        ) : provider === "nginx" ? (
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => void handleTestReload()}
@@ -597,11 +616,15 @@ export const ProxySslView: React.FC = () => {
               {t("proxy.addWebsite")}
             </button>
           </div>
-        )}
+        ) : null}
       </div>
 
-      {/* BODY: CLOUDFLARE TUNNEL */}
-      {provider === "cloudflare" ? (
+      {/* BODY: CADDY / VPN / CLOUDFLARE / NGINX */}
+      {provider === "caddy" ? (
+        <CaddyVpnPanel serverId={server.id} mode="caddy" />
+      ) : provider === "vpn" ? (
+        <CaddyVpnPanel serverId={server.id} mode="vpn" />
+      ) : provider === "cloudflare" ? (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-12">
           {/* Left Column: Setup / Connector Info / Local Ingress */}
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto lg:col-span-5">

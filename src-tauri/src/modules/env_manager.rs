@@ -511,6 +511,7 @@ pub async fn read_env_file(
 pub async fn save_env_file(
     pool: &SshPool,
     db: &Database,
+    master_key: &[u8; 32],
     server_id: &str,
     path: &str,
     content: &str,
@@ -529,6 +530,7 @@ pub async fn save_env_file(
     let write_result = sftp::write_text_file_with_backup(
         pool,
         db,
+        master_key,
         server_id,
         safe_path,
         content,
@@ -543,6 +545,7 @@ pub async fn save_env_file(
 pub async fn create_env_file(
     pool: &SshPool,
     db: &Database,
+    master_key: &[u8; 32],
     server_id: &str,
     path: &str,
     content: &str,
@@ -557,6 +560,7 @@ pub async fn create_env_file(
     sftp::write_text_file_with_backup(
         pool,
         db,
+        master_key,
         server_id,
         safe_path,
         content,
@@ -596,14 +600,16 @@ pub async fn rename_env_file(
 pub async fn delete_env_file(
     pool: &SshPool,
     db: &Database,
+    master_key: &[u8; 32],
     server_id: &str,
     path: &str,
 ) -> AppResult<Option<String>> {
     let safe_path = validate_env_path(path)?;
     db.require_file_editing()?;
     let current = sftp::read_text_file(pool, server_id, safe_path).await?;
-    let backup_id = db.save_config_backup(server_id, safe_path, &current, "Env manager delete")?;
-    sftp::delete_entry(pool, server_id, safe_path, false).await?;
+    let backup_id =
+        db.save_config_backup(master_key, server_id, safe_path, &current, "Env manager delete")?;
+    sftp::delete_entry(pool, server_id, safe_path).await?;
     Ok(backup_id)
 }
 

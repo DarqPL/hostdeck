@@ -2,6 +2,8 @@ import { translate } from "./lib/translations";
 import React, { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Loader2 } from "lucide-react";
+import { api } from "./lib/api";
+import { extractErrorMessage } from "./lib/format";
 import { useAppStore } from "./stores/appStore";
 import type { AlertEvent } from "./lib/types";
 import { VaultGate } from "./components/vault/VaultGate";
@@ -39,6 +41,8 @@ import { SshKeysView } from "./components/keys/SshKeysView";
 import { AuditLogsView } from "./components/audit/AuditLogsView";
 import { SettingsView } from "./components/settings/SettingsView";
 import { AboutView } from "./components/about/AboutView";
+import { DeployUptimeView } from "./components/deploy/DeployUptimeView";
+import { DbViewerView } from "./components/database/DbViewerView";
 
 import { useAppUpdate } from "./hooks/useAppUpdate";
 
@@ -67,8 +71,12 @@ export const App: React.FC = () => {
   }, [theme]);
 
   useEffect(() => {
-    void refreshVault();
-  }, [refreshVault]);
+    // The backend starts with Safe Mode off; hand it the saved choice before unlocking.
+    void api
+      .safeModeSet(useAppStore.getState().safeMode)
+      .catch((e) => pushToast("error", extractErrorMessage(e)))
+      .finally(() => void refreshVault());
+  }, [refreshVault, pushToast]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -218,6 +226,8 @@ export const App: React.FC = () => {
             {activeSection === "audit" && <AuditLogsView />}
             {activeSection === "settings" && <SettingsView />}
             {activeSection === "about" && <AboutView />}
+            {activeSection === "deploy" && <DeployUptimeView />}
+            {activeSection === "database" && <DbViewerView />}
           </main>
 
           <StatusBar />

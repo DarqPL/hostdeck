@@ -2,10 +2,12 @@ import { queryClient } from "../lib/queryClient";
 import { translate } from "../lib/translations";
 import { create } from "zustand";
 import { api } from "../lib/api";
+import { connectServerBatch } from "../lib/autoConnect";
 import { extractErrorMessage } from "../lib/format";
 import type {
   ActiveSection,
   AppSettings,
+  AppUpdateInfo,
   ConnectionTestResult,
   DemoVpsStatus,
   ServerMetrics,
@@ -49,6 +51,8 @@ export interface HostKeyPromptState {
 export type ThemeMode = "light" | "dark";
 
 const DEFAULT_TABS: ActiveSection[] = ["fleet", "monitor", "terminal", "files", "docker"];
+let autoConnectRun: AbortController | null = null;
+let vaultSession = 0;
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -90,14 +94,22 @@ interface AppState {
   confirmDialog: ConfirmDialogState | null;
   toasts: ToastItem[];
   hostKeyPrompt: HostKeyPromptState | null;
+  hostKeyQueue: HostKeyPromptState[];
+  connectingServerIds: string[];
+  autoConnecting: boolean;
   appSettings: AppSettings;
   lang: "vi" | "en";
   theme: ThemeMode;
   hideIps: boolean;
+  safeMode: boolean;
+  updateInfo: AppUpdateInfo | null;
 
   setActiveSection: (section: ActiveSection) => void;
   closeTab: (section: ActiveSection) => void;
   closeTabs: (section: ActiveSection, scope: "others" | "left" | "right") => void;
+  closeOtherTabs: (section: ActiveSection) => void;
+  closeTabsToRight: (section: ActiveSection) => void;
+  closeAllTabs: () => void;
   setSelectedServerId: (id: string | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setMobileNavOpen: (open: boolean) => void;
@@ -108,8 +120,9 @@ interface AppState {
   setLang: (lang: "vi" | "en") => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
-  setHideIps: (hide: boolean) => void;
   toggleHideIps: () => void;
+  toggleSafeMode: () => void;
+  checkAppUpdate: () => Promise<void>;
   deleteServerById: (server: ServerRecord) => Promise<void>;
   confirmDeleteServer: () => Promise<void>;
   cancelDeleteServer: () => void;
@@ -121,6 +134,7 @@ interface AppState {
   refreshVault: () => Promise<void>;
   setupVault: (password: string) => Promise<void>;
   unlockVault: (password: string) => Promise<void>;
+  autoConnectSavedServers: () => Promise<void>;
   lockVault: () => Promise<void>;
 
   refreshAll: () => Promise<void>;
@@ -172,6 +186,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   confirmDialog: null,
   toasts: [],
   hostKeyPrompt: null,
+  hostKeyQueue: [],
+  connectingServerIds: [],
+  autoConnecting: false,
   appSettings: {
     autoConnectOnUnlock: false,
     fileAccess: "readOnly",
@@ -180,6 +197,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     defaultMonitorIntervalSecs: 3,
     terminalFontSize: 13,
     defaultSshTimeoutSecs: 15,
+    confirmDangerousCommands: true,
   },
   lang: (() => {
     try {
@@ -197,6 +215,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       return true;
     }
   })(),
+  safeMode: (() => {
+    try {
+      return window.localStorage.getItem("hostdeck_safe_mode") === "1";
+    } catch {
+      return false;
+    }
+  })(),
+  updateInfo: null,
 
   setActiveSection: (activeSection) =>
     set((s) => ({
@@ -228,13 +254,32 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { openTabs, activeSection: openTabs.includes(state.activeSection) ? state.activeSection : section };
     }),
 
+  closeOtherTabs: (section) =>
+    set((s) => s.openTabs.includes(section) ? { openTabs: [section], activeSection: section } : s),
+
+  closeTabsToRight: (section) =>
+    set((s) => {
+      const index = s.openTabs.indexOf(section);
+      if (index < 0) return s;
+      const remaining = s.openTabs.slice(0, index + 1);
+      return {
+        openTabs: remaining,
+        activeSection: remaining.includes(s.activeSection) ? s.activeSection : section,
+      };
+    }),
+
+  closeAllTabs: () => set({ openTabs: ["fleet"], activeSection: "fleet" }),
   setSelectedServerId: (selectedServerId) => set({ selectedServerId }),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setMobileNavOpen: (mobileNavOpen) => set({ mobileNavOpen }),
   openAddServerModal: (server = null) =>
     set({ serverModalOpen: true, editingServer: server }),
   closeServerModal: () => set({ serverModalOpen: false, editingServer: null }),
-  setHostKeyPrompt: (hostKeyPrompt) => set({ hostKeyPrompt }),
+  setHostKeyPrompt: (prompt) => set((s) => {
+    if (!prompt) return { hostKeyPrompt: s.hostKeyQueue[0] ?? null, hostKeyQueue: s.hostKeyQueue.slice(1) };
+    if (!s.hostKeyPrompt || s.hostKeyPrompt.serverId === prompt.serverId) return { hostKeyPrompt: prompt };
+    return { hostKeyQueue: [...s.hostKeyQueue.filter((item) => item.serverId !== prompt.serverId), prompt] };
+  }),
   setAppSettings: (appSettings) => set({ appSettings }),
 
   setLang: (lang) => {
@@ -257,15 +302,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ theme: next });
   },
 
-  setHideIps: (hideIps) => {
-    try {
-      window.localStorage.setItem("nodepilot_hide_ips", hideIps ? "1" : "0");
-    } catch {
-      // ignore
-    }
-    set({ hideIps });
-  },
-
   toggleHideIps: () => {
     const next = !get().hideIps;
     try {
@@ -276,7 +312,47 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ hideIps: next });
   },
 
+  toggleSafeMode: () => {
+    const next = !get().safeMode;
+    try {
+      window.localStorage.setItem("hostdeck_safe_mode", next ? "1" : "0");
+    } catch {
+      // ignore
+    }
+    set({ safeMode: next });
+    void api.safeModeSet(next).catch((e) => get().pushToast("error", extractErrorMessage(e)));
+    const lang = get().lang;
+    get().pushToast(
+      next ? "warning" : "info",
+      next
+        ? lang === "vi"
+          ? "Đã bật chế độ Chỉ đọc (Safe Mode): khóa các thao tác xóa/dừng."
+          : "Read-only Safe Mode enabled: destructive actions are blocked."
+        : lang === "vi"
+          ? "Đã tắt chế độ Chỉ đọc (Safe Mode)."
+          : "Safe Mode disabled."
+    );
+  },
+
+  checkAppUpdate: async () => {
+    try {
+      const info = await api.appCheckUpdate();
+      set({ updateInfo: info });
+    } catch {
+      // offline or rate-limited; stay silent
+    }
+  },
+
   deleteServerById: async (server) => {
+    if (get().safeMode) {
+      get().pushToast(
+        "warning",
+        get().lang === "vi"
+          ? "Đang bật chế độ Chỉ đọc (Safe Mode). Tắt nút khiên trên thanh tiêu đề để xóa VPS."
+          : "Safe Mode is active. Turn off the shield toggle to delete servers."
+      );
+      return;
+    }
     set({ deleteConfirmServer: server });
   },
 
@@ -284,6 +360,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   askConfirm: (opts) =>
     new Promise<boolean>((resolve) => {
+      if (opts.danger && get().safeMode) {
+        get().pushToast(
+          "warning",
+          get().lang === "vi"
+            ? "Chế độ Chỉ đọc (Safe Mode) đang chặn thao tác nguy hiểm này."
+            : "Safe Mode blocked this destructive action."
+        );
+        resolve(false);
+        return;
+      }
       const prev = get().confirmDialog;
       if (prev) prev.resolve(false);
       set({ confirmDialog: { ...opts, resolve } });
@@ -346,14 +432,75 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   unlockVault: async (password: string) => {
+    const session = ++vaultSession;
     const vault = await api.vaultUnlock(password);
+    if (session !== vaultSession) return;
     set({ vault });
     await get().refreshAll();
+    if (session !== vaultSession || !get().vault.unlocked) return;
     const lang = get().lang;
     get().pushToast("success", translate(lang, "appStore.vaultUnlocked"));
+    void get().autoConnectSavedServers();
+  },
+
+  autoConnectSavedServers: async () => {
+    const state = get();
+    if (autoConnectRun || !state.vault.unlocked || !state.appSettings.autoConnectOnUnlock) return;
+    const servers = state.servers.filter((server) => !server.connected);
+    if (!servers.length) return;
+    const controller = new AbortController();
+    autoConnectRun = controller;
+    let failed = 0;
+    set({ autoConnecting: true, connectingServerIds: servers.map((server) => server.id) });
+    try {
+      await connectServerBatch(servers, {
+        signal: controller.signal,
+        shouldConnect: (server) => get().vault.unlocked &&
+          get().servers.some((current) => current.id === server.id && !current.connected) &&
+          get().hostKeyPrompt?.serverId !== server.id && !get().hostKeyQueue.some((item) => item.serverId === server.id),
+        connect: (id) => api.connectServer(id, false),
+        onResult: (server, result) => {
+          if (result.hostKeyStatus === "unknown" || result.hostKeyStatus === "mismatch") {
+            get().setHostKeyPrompt({ serverId: server.id, serverName: server.name, action: "connect", result });
+          } else if (result.ok) {
+            set((s) => ({ servers: s.servers.map((current) => current.id === server.id
+              ? { ...current, connected: true, latencyMs: result.latencyMs, hostKeyFingerprint: result.fingerprint, osInfo: result.osInfo || current.osInfo }
+              : current) }));
+          } else {
+            failed++;
+            get().pushToast("error", `${server.name}: ${result.message}`);
+          }
+        },
+        onError: (server, error) => {
+          failed++;
+          get().pushToast("error", `${server.name}: ${extractErrorMessage(error)}`);
+        },
+        onFinish: (server) => set((s) => ({ connectingServerIds: s.connectingServerIds.filter((id) => id !== server.id) })),
+      });
+      if (!controller.signal.aborted) {
+        const current = get();
+        const ids = new Set(servers.map((server) => server.id));
+        const connected = current.servers.filter((server) => ids.has(server.id) && server.connected).length;
+        const needsTrust = [...current.hostKeyQueue, ...(current.hostKeyPrompt ? [current.hostKeyPrompt] : [])]
+          .filter((prompt) => ids.has(prompt.serverId)).length;
+        const lang = current.lang;
+        get().pushToast(failed ? "warning" : "info", lang === "vi"
+          ? `Tự kết nối: ${connected} thành công, ${needsTrust} chờ xác nhận, ${failed} thất bại.`
+          : `Auto-connect: ${connected} connected, ${needsTrust} need approval, ${failed} failed.`);
+      }
+    } finally {
+      if (autoConnectRun === controller) {
+        autoConnectRun = null;
+        set({ autoConnecting: false, connectingServerIds: [] });
+      }
+    }
   },
 
   lockVault: async () => {
+    ++vaultSession;
+    autoConnectRun?.abort();
+    autoConnectRun = null;
+    set({ autoConnecting: false, connectingServerIds: [], hostKeyPrompt: null, hostKeyQueue: [] });
     const vault = await api.vaultLock();
     queryClient.clear();
     set({
@@ -402,6 +549,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const stillValid = servers.some((srv) => srv.id === s.selectedServerId);
       return {
         servers,
+        metricsByServer: Object.fromEntries(
+          Object.entries(s.metricsByServer).filter(([id]) => servers.some((server) => server.id === id && server.connected)),
+        ),
         selectedServerId: stillValid
           ? s.selectedServerId
           : servers[0]?.id ?? null,

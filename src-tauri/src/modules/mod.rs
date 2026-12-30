@@ -4,6 +4,8 @@ pub mod ai_ops;
 pub mod alerts;
 pub mod backup;
 pub mod cloudflare;
+pub mod command_guard;
+pub mod database;
 pub mod diagnostics;
 pub mod docker;
 pub mod env_manager;
@@ -13,8 +15,10 @@ pub mod maintenance;
 pub mod mcp_client;
 pub mod mcp_server;
 pub mod network;
+pub mod ops;
 pub mod pm2;
 pub mod proxy;
+pub mod safe_mode;
 pub mod security;
 pub mod ssh_import;
 pub mod systemd;
@@ -102,6 +106,13 @@ pub fn validate_port_spec(port: &str) -> AppResult<String> {
         return Err(AppError::InvalidInput("Port must be between 1 and 65535.".into()));
     }
     Ok(p.to_string())
+}
+
+/// True when a line could chain, substitute, or redirect into another shell command.
+pub fn has_shell_metachars(s: &str) -> bool {
+    s.chars().any(|c| {
+        matches!(c, ';' | '&' | '|' | '`' | '$' | '<' | '>' | '(' | ')' | '\\') || c.is_control()
+    })
 }
 
 /// POSIX single-quote escaping for arbitrary text passed safely as a shell argument.

@@ -16,13 +16,79 @@ use crate::modules::alerts::{
     UpsertAlertRuleInput,
 };
 use crate::modules::backup::{BackupJob, BackupRunRecord, UpsertBackupJobInput};
+use crate::modules::database::{DbConnectionProfile, UpsertDbConnectionInput};
 use crate::modules::mcp_client::{DecryptedMcpServer, McpServerRecord, UpsertMcpServerInput};
 use crate::modules::mcp_server::{generate_mcp_token, McpLocalConfig};
+use crate::modules::ops::{
+    DeployProjectRecord, McpAutoApproveRule, UptimeCheckResult, UptimeMonitorRecord,
+    UpsertDeployProjectInput, UpsertUptimeMonitorInput,
+};
 use crate::modules::vault_ops::{
     AppSettings, FileAccess, PortableAiSettings, PortableAlertChannel, PortableServer, PortableSshKey,
     PortableVaultPayload, StorageStats, VaultImportSummary,
 };
 use crate::vault::{decrypt_string, encrypt_string, sha256_hex};
+
+const CONFIG_BACKUP_SELECT: &str =
+    "SELECT id, server_id, remote_path, content, note, created_at, content_nonce FROM config_backups";
+
+/// Maps a `CONFIG_BACKUP_SELECT` row; `content` is still ciphertext when a nonce comes with it.
+fn read_config_backup_row(
+    r: &rusqlite::Row<'_>,
+) -> rusqlite::Result<(ConfigBackupRecord, Option<String>)> {
+    let record = ConfigBackupRecord {
+        id: r.get(0)?,
+        server_id: r.get(1)?,
+        remote_path: r.get(2)?,
+        content: r.get(3)?,
+        sha256: String::new(),
+        note: r.get(4)?,
+        created_at: r.get(5)?,
+    };
+    Ok((record, r.get(6)?))
+}
+
+fn open_config_backup(
+    master_key: &[u8; 32],
+    mut record: ConfigBackupRecord,
+    nonce: Option<String>,
+) -> AppResult<ConfigBackupRecord> {
+    if let Some(nonce) = nonce {
+        record.content = decrypt_string(master_key, &record.content, &nonce)?;
+    }
+    record.sha256 = sha256_hex(&record.content);
+    Ok(record)
+}
+
+/// Moves one encrypted column to a new key. Rows the old key cannot open are left untouched:
+/// versions up to 1.2.1 skipped some tables on password change, and those rows must not block
+/// every later change.
+fn reencrypt_column(
+    tx: &rusqlite::Transaction<'_>,
+    old_key: &[u8; 32],
+    new_key: &[u8; 32],
+    table: &str,
+    ct_col: &str,
+    nonce_col: &str,
+) -> AppResult<()> {
+    let rows: Vec<(i64, String, String)> = tx
+        .prepare(&format!(
+            "SELECT rowid, {ct_col}, {nonce_col} FROM {table}
+             WHERE {nonce_col} IS NOT NULL AND {nonce_col} <> ''"
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (rowid, ct, nonce) in rows {
+        if let Ok(plain) = decrypt_string(old_key, &ct, &nonce) {
+            let (new_ct, new_nonce) = encrypt_string(new_key, &plain)?;
+            tx.execute(
+                &format!("UPDATE {table} SET {ct_col} = ?1, {nonce_col} = ?2 WHERE rowid = ?3"),
+                params![new_ct, new_nonce, rowid],
+            )?;
+        }
+    }
+    Ok(())
+}
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -216,7 +282,8 @@ impl Database {
                 auto_lock_mins INTEGER NOT NULL DEFAULT 15,
                 default_monitor_interval_secs INTEGER NOT NULL DEFAULT 3,
                 terminal_font_size INTEGER NOT NULL DEFAULT 13,
-                default_ssh_timeout_secs INTEGER NOT NULL DEFAULT 15
+                default_ssh_timeout_secs INTEGER NOT NULL DEFAULT 15,
+                confirm_dangerous_commands INTEGER NOT NULL DEFAULT 1
             );
 
             CREATE TABLE IF NOT EXISTS mcp_servers (
@@ -241,12 +308,104 @@ impl Database {
                 token_ct TEXT NOT NULL,
                 token_nonce TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS deploy_projects (
+                id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                repo_dir TEXT NOT NULL,
+                branch TEXT NOT NULL DEFAULT 'main',
+                build_cmd TEXT NOT NULL DEFAULT '',
+                last_commit TEXT NOT NULL DEFAULT '',
+                last_status TEXT NOT NULL DEFAULT '',
+                last_deployed_at INTEGER,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS uptime_monitors (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                expected_status INTEGER NOT NULL DEFAULT 200,
+                interval_secs INTEGER NOT NULL DEFAULT 60,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                last_status INTEGER,
+                last_latency_ms INTEGER,
+                ssl_days_left INTEGER,
+                last_ok INTEGER,
+                last_error TEXT NOT NULL DEFAULT '',
+                last_checked_at INTEGER,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS server_notes (
+                server_id TEXT PRIMARY KEY,
+                content_ct TEXT NOT NULL,
+                content_nonce TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS mcp_auto_approve_rules (
+                id TEXT PRIMARY KEY,
+                tool_name TEXT NOT NULL,
+                pattern TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS db_connections (
+                id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                engine TEXT NOT NULL,
+                host TEXT NOT NULL DEFAULT '127.0.0.1',
+                port INTEGER NOT NULL DEFAULT 3306,
+                username TEXT NOT NULL DEFAULT '',
+                password_ct TEXT NOT NULL DEFAULT '',
+                password_nonce TEXT NOT NULL DEFAULT '',
+                database_name TEXT NOT NULL DEFAULT '',
+                docker_container TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY(server_id) REFERENCES servers(id) ON DELETE CASCADE
+            );
             ",
         )?;
         let _ = conn.execute(
             "ALTER TABLE app_settings ADD COLUMN minimize_to_tray INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let settings_columns: Vec<String> = conn.prepare("PRAGMA table_info(app_settings)")?
+            .query_map([], |row| row.get(1))?.collect::<Result<_, _>>()?;
+        if !settings_columns.iter().any(|name| name == "auto_connect_on_unlock") {
+            conn.execute("ALTER TABLE app_settings ADD COLUMN auto_connect_on_unlock INTEGER NOT NULL DEFAULT 0", [])?;
+        }
+        let _ = conn.execute(
+            "ALTER TABLE backup_jobs ADD COLUMN local_dir TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE backup_runs ADD COLUMN local_path TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+
+        // NULL nonce marks a snapshot written before backups were encrypted.
+        let backup_columns: Vec<String> = conn
+            .prepare("PRAGMA table_info(config_backups)")?
+            .query_map([], |row| row.get(1))?
+            .collect::<Result<_, _>>()?;
+        if !backup_columns.iter().any(|name| name == "content_nonce") {
+            conn.execute("ALTER TABLE config_backups ADD COLUMN content_nonce TEXT", [])?;
+        }
+
+        // Existing vaults default to direct SSH. Only add missing columns.
+        let columns: Vec<String> = conn.prepare("PRAGMA table_info(servers)")?
+            .query_map([], |row| row.get(1))?
+            .collect::<Result<_, _>>()?;
+        if !columns.iter().any(|name| name == "cloudflare_tunnel") {
+            conn.execute("ALTER TABLE servers ADD COLUMN cloudflare_tunnel INTEGER NOT NULL DEFAULT 0", [])?;
+        }
+        if !columns.iter().any(|name| name == "cloudflared_path") {
+            conn.execute("ALTER TABLE servers ADD COLUMN cloudflared_path TEXT", [])?;
+        }
 
         let has_auto_connect: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_settings') WHERE name = 'auto_connect_on_unlock')",
@@ -255,6 +414,17 @@ impl Database {
         )?;
         if !has_auto_connect {
             conn.execute("ALTER TABLE app_settings ADD COLUMN auto_connect_on_unlock INTEGER NOT NULL DEFAULT 0", [])?;
+        }
+        let has_confirm_dangerous: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_settings') WHERE name = 'confirm_dangerous_commands')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_confirm_dangerous {
+            conn.execute(
+                "ALTER TABLE app_settings ADD COLUMN confirm_dangerous_commands INTEGER NOT NULL DEFAULT 1",
+                [],
+            )?;
         }
 
         let has_snippet_setting: bool = conn.query_row(
@@ -433,7 +603,7 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT id, name, group_name, tags_json, host, port, username, auth_type,
                     ssh_key_id, jump_server_id, host_key_fp, os_info, notes,
-                    secret_ct IS NOT NULL, passphrase_ct IS NOT NULL, created_at, updated_at
+                    secret_ct IS NOT NULL, passphrase_ct IS NOT NULL, created_at, updated_at, cloudflare_tunnel, cloudflared_path
              FROM servers ORDER BY group_name ASC, name ASC",
         )?;
 
@@ -460,6 +630,8 @@ impl Database {
                 auth_type,
                 ssh_key_id: row.get(8)?,
                 jump_server_id: row.get(9)?,
+                cloudflare_tunnel: row.get(17)?,
+                cloudflared_path: row.get(18)?,
                 host_key_fingerprint: row.get(10)?,
                 os_info: row.get(11)?,
                 notes: row.get(12)?,
@@ -482,6 +654,10 @@ impl Database {
             return Err(AppError::InvalidInput(
                 "Name, host, and username are required.".into(),
             ));
+        }
+        crate::ssh::cloudflare::validate_config(input.cloudflare_tunnel, &input.host, input.jump_server_id.as_deref())?;
+        if input.cloudflare_tunnel {
+            crate::ssh::cloudflare::validate_executable(input.cloudflared_path.as_deref())?;
         }
         let now = Utc::now().timestamp();
         let tags_json = serde_json::to_string(&input.tags).unwrap_or_else(|_| "[]".into());
@@ -524,6 +700,9 @@ impl Database {
                         let (ct, nonce) = encrypt_string(key, pk.trim())?;
                         secret_ct = Some(ct);
                         secret_nonce = Some(nonce);
+                        // A replacement key must not inherit the previous key's passphrase.
+                        pass_ct = None;
+                        pass_nonce = None;
                     }
                 }
                 if let Some(ref pp) = input.passphrase {
@@ -548,7 +727,7 @@ impl Database {
                  SET name = ?1, group_name = ?2, tags_json = ?3, host = ?4, port = ?5,
                      username = ?6, auth_type = ?7, secret_ct = ?8, secret_nonce = ?9,
                      passphrase_ct = ?10, passphrase_nonce = ?11, ssh_key_id = ?12,
-                     jump_server_id = ?13, notes = ?14, updated_at = ?15
+                     jump_server_id = ?13, notes = ?14, updated_at = ?15, cloudflare_tunnel = ?17, cloudflared_path = ?18
                  WHERE id = ?16",
                 params![
                     input.name.trim(),
@@ -566,7 +745,9 @@ impl Database {
                     input.jump_server_id,
                     input.notes,
                     now,
-                    id
+                    id,
+                    input.cloudflare_tunnel,
+                    input.cloudflared_path.as_deref().map(str::trim).filter(|p| !p.is_empty())
                 ],
             )?;
             if changed == 0 {
@@ -579,8 +760,8 @@ impl Database {
                 "INSERT INTO servers (
                     id, name, group_name, tags_json, host, port, username, auth_type,
                     secret_ct, secret_nonce, passphrase_ct, passphrase_nonce,
-                    ssh_key_id, jump_server_id, notes, created_at, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                    ssh_key_id, jump_server_id, notes, created_at, updated_at, cloudflare_tunnel, cloudflared_path
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
                 params![
                     id,
                     input.name.trim(),
@@ -598,7 +779,9 @@ impl Database {
                     input.jump_server_id,
                     input.notes,
                     now,
-                    now
+                    now,
+                    input.cloudflare_tunnel,
+                    input.cloudflared_path.as_deref().map(str::trim).filter(|p| !p.is_empty())
                 ],
             )?;
             Ok(id)
@@ -609,7 +792,7 @@ impl Database {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.query_row(
             "SELECT id, name, host, port, username, auth_type, ssh_key_id, jump_server_id,
-                    host_key_fp, secret_ct, secret_nonce, passphrase_ct, passphrase_nonce
+                    host_key_fp, secret_ct, secret_nonce, passphrase_ct, passphrase_nonce, cloudflare_tunnel, cloudflared_path
              FROM servers WHERE id = ?1",
             params![server_id],
             |r| {
@@ -622,6 +805,8 @@ impl Database {
                     auth_type: r.get(5)?,
                     ssh_key_id: r.get(6)?,
                     jump_server_id: r.get(7)?,
+                    cloudflare_tunnel: r.get(13)?,
+                    cloudflared_path: r.get(14)?,
                     host_key_fingerprint: r.get(8)?,
                     secret_ct: r.get(9)?,
                     secret_nonce: r.get(10)?,
@@ -838,107 +1023,101 @@ impl Database {
 
     // --- Config Time-Machine Backups ---
 
+    /// Stores an encrypted snapshot; returns None when it equals the latest one for this file.
     pub fn save_config_backup(
         &self,
+        master_key: &[u8; 32],
         server_id: &str,
         remote_path: &str,
         content: &str,
         note: &str,
     ) -> AppResult<Option<String>> {
-        let hash = sha256_hex(content);
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
-        let latest_hash: Option<String> = conn
+        let latest = conn
             .query_row(
-                "SELECT sha256 FROM config_backups WHERE server_id = ?1 AND remote_path = ?2 ORDER BY created_at DESC LIMIT 1",
+                &format!(
+                    "{CONFIG_BACKUP_SELECT} WHERE server_id = ?1 AND remote_path = ?2
+                     ORDER BY created_at DESC, rowid DESC LIMIT 1"
+                ),
                 params![server_id, remote_path],
-                |r| r.get(0),
+                read_config_backup_row,
             )
             .optional()?;
-        if latest_hash.as_deref() == Some(hash.as_str()) {
-            return Ok(None);
+        if let Some((record, nonce)) = latest {
+            if open_config_backup(master_key, record, nonce).is_ok_and(|r| r.content == content) {
+                return Ok(None);
+            }
         }
 
         let id = Uuid::new_v4().to_string();
-        let now = Utc::now().timestamp();
+        let (ct, nonce) = encrypt_string(master_key, content)?;
+        // The sha256 column stays empty: a plain hash would leak which secret a file held.
         conn.execute(
-            "INSERT INTO config_backups (id, server_id, remote_path, content, sha256, note, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id, server_id, remote_path, content, hash, note, now],
+            "INSERT INTO config_backups (id, server_id, remote_path, content, content_nonce, sha256, note, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7)",
+            params![id, server_id, remote_path, ct, nonce, note, Utc::now().timestamp()],
         )?;
         Ok(Some(id))
     }
 
     pub fn list_config_backups(
         &self,
+        master_key: &[u8; 32],
         server_id: &str,
         remote_path: Option<&str>,
     ) -> AppResult<Vec<ConfigBackupRecord>> {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
-        let mut out = Vec::new();
-        if let Some(path) = remote_path {
-            let mut stmt = conn.prepare(
-                "SELECT id, server_id, remote_path, content, sha256, note, created_at
-                 FROM config_backups WHERE server_id = ?1 AND remote_path = ?2
-                 ORDER BY created_at DESC LIMIT 30",
-            )?;
-            let rows = stmt.query_map(params![server_id, path], |r| {
-                Ok(ConfigBackupRecord {
-                    id: r.get(0)?,
-                    server_id: r.get(1)?,
-                    remote_path: r.get(2)?,
-                    content: r.get(3)?,
-                    sha256: r.get(4)?,
-                    note: r.get(5)?,
-                    created_at: r.get(6)?,
-                })
-            })?;
-            for item in rows {
-                out.push(item?);
-            }
-        } else {
-            let mut stmt = conn.prepare(
-                "SELECT id, server_id, remote_path, content, sha256, note, created_at
-                 FROM config_backups WHERE server_id = ?1
-                 ORDER BY created_at DESC LIMIT 50",
-            )?;
-            let rows = stmt.query_map(params![server_id], |r| {
-                Ok(ConfigBackupRecord {
-                    id: r.get(0)?,
-                    server_id: r.get(1)?,
-                    remote_path: r.get(2)?,
-                    content: r.get(3)?,
-                    sha256: r.get(4)?,
-                    note: r.get(5)?,
-                    created_at: r.get(6)?,
-                })
-            })?;
-            for item in rows {
-                out.push(item?);
-            }
-        }
-        Ok(out)
+        let limit = if remote_path.is_some() { 30 } else { 50 };
+        let mut stmt = conn.prepare(&format!(
+            "{CONFIG_BACKUP_SELECT} WHERE server_id = ?1 AND (?2 IS NULL OR remote_path = ?2)
+             ORDER BY created_at DESC, rowid DESC LIMIT ?3"
+        ))?;
+        let rows = stmt.query_map(params![server_id, remote_path, limit], read_config_backup_row)?;
+        rows.map(|row| {
+            let (record, nonce) = row?;
+            open_config_backup(master_key, record, nonce)
+        })
+        .collect()
     }
 
-    pub fn get_config_backup(&self, backup_id: &str) -> AppResult<ConfigBackupRecord> {
+    pub fn get_config_backup(
+        &self,
+        master_key: &[u8; 32],
+        backup_id: &str,
+    ) -> AppResult<ConfigBackupRecord> {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
-        conn.query_row(
-            "SELECT id, server_id, remote_path, content, sha256, note, created_at
-             FROM config_backups WHERE id = ?1",
-            params![backup_id],
-            |r| {
-                Ok(ConfigBackupRecord {
-                    id: r.get(0)?,
-                    server_id: r.get(1)?,
-                    remote_path: r.get(2)?,
-                    content: r.get(3)?,
-                    sha256: r.get(4)?,
-                    note: r.get(5)?,
-                    created_at: r.get(6)?,
-                })
-            },
-        )
-        .optional()?
-        .ok_or_else(|| AppError::NotFound(format!("Backup {backup_id}")))
+        let (record, nonce) = conn
+            .query_row(
+                &format!("{CONFIG_BACKUP_SELECT} WHERE id = ?1"),
+                params![backup_id],
+                read_config_backup_row,
+            )
+            .optional()?
+            .ok_or_else(|| AppError::NotFound(format!("Backup {backup_id}")))?;
+        open_config_backup(master_key, record, nonce)
+    }
+
+    /// Encrypts snapshots left in plain text by older versions, then wipes the freed pages.
+    pub fn encrypt_legacy_config_backups(&self, master_key: &[u8; 32]) -> AppResult<usize> {
+        let mut conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let legacy: Vec<(String, String)> = conn
+            .prepare("SELECT id, content FROM config_backups WHERE content_nonce IS NULL")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        if legacy.is_empty() {
+            return Ok(0);
+        }
+        let tx = conn.transaction()?;
+        for (id, content) in &legacy {
+            let (ct, nonce) = encrypt_string(master_key, content)?;
+            tx.execute(
+                "UPDATE config_backups SET content = ?1, content_nonce = ?2, sha256 = '' WHERE id = ?3",
+                params![ct, nonce, id],
+            )?;
+        }
+        tx.commit()?;
+        conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(legacy.len())
     }
 
     // --- Snippets ---
@@ -1069,10 +1248,22 @@ impl Database {
 
     // --- Backup Jobs & Runs (Phase 3) ---
 
+    pub fn get_server_name_by_id(&self, server_id: &str) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT name FROM servers WHERE id = ?1",
+            params![server_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
     pub fn list_backup_jobs(&self, server_id: &str) -> AppResult<Vec<BackupJob>> {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         let mut stmt = conn.prepare(
-            "SELECT id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, rclone_remote, keep_last, created_at
+            "SELECT id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, local_dir, rclone_remote, keep_last, created_at
              FROM backup_jobs WHERE server_id = ?1 ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map(params![server_id], |r| {
@@ -1085,9 +1276,10 @@ impl Database {
                 docker_container: r.get(5)?,
                 db_user: r.get(6)?,
                 dest_dir: r.get(7)?,
-                rclone_remote: r.get(8)?,
-                keep_last: r.get::<_, u32>(9)?,
-                created_at: r.get(10)?,
+                local_dir: r.get(8)?,
+                rclone_remote: r.get(9)?,
+                keep_last: r.get::<_, u32>(10)?,
+                created_at: r.get(11)?,
             })
         })?;
         let mut out = Vec::new();
@@ -1100,7 +1292,7 @@ impl Database {
     pub fn get_backup_job(&self, job_id: &str) -> AppResult<BackupJob> {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.query_row(
-            "SELECT id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, rclone_remote, keep_last, created_at
+            "SELECT id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, local_dir, rclone_remote, keep_last, created_at
              FROM backup_jobs WHERE id = ?1",
             params![job_id],
             |r| {
@@ -1113,9 +1305,10 @@ impl Database {
                     docker_container: r.get(5)?,
                     db_user: r.get(6)?,
                     dest_dir: r.get(7)?,
-                    rclone_remote: r.get(8)?,
-                    keep_last: r.get::<_, u32>(9)?,
-                    created_at: r.get(10)?,
+                    local_dir: r.get(8)?,
+                    rclone_remote: r.get(9)?,
+                    keep_last: r.get::<_, u32>(10)?,
+                    created_at: r.get(11)?,
                 })
             },
         )
@@ -1140,7 +1333,7 @@ impl Database {
 
         let id = if let Some(ref existing) = input.id {
             conn.execute(
-                "UPDATE backup_jobs SET name=?1, kind=?2, source_target=?3, docker_container=?4, db_user=?5, dest_dir=?6, rclone_remote=?7, keep_last=?8 WHERE id=?9",
+                "UPDATE backup_jobs SET name=?1, kind=?2, source_target=?3, docker_container=?4, db_user=?5, dest_dir=?6, local_dir=?7, rclone_remote=?8, keep_last=?9 WHERE id=?10",
                 params![
                     input.name.trim(),
                     input.kind.trim(),
@@ -1148,6 +1341,7 @@ impl Database {
                     input.docker_container.trim(),
                     input.db_user.trim(),
                     dest,
+                    input.local_dir.trim(),
                     input.rclone_remote.trim(),
                     keep,
                     existing
@@ -1157,8 +1351,8 @@ impl Database {
         } else {
             let new_id = Uuid::new_v4().to_string();
             conn.execute(
-                "INSERT INTO backup_jobs (id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, rclone_remote, keep_last, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO backup_jobs (id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, local_dir, rclone_remote, keep_last, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     new_id,
                     input.server_id,
@@ -1168,6 +1362,7 @@ impl Database {
                     input.docker_container.trim(),
                     input.db_user.trim(),
                     dest,
+                    input.local_dir.trim(),
                     input.rclone_remote.trim(),
                     keep,
                     now
@@ -1188,8 +1383,8 @@ impl Database {
     pub fn insert_backup_run(&self, run: &BackupRunRecord) -> AppResult<()> {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.execute(
-            "INSERT INTO backup_runs (id, job_id, server_id, job_name, kind, archive_path, size_bytes, status, duration_ms, output_log, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO backup_runs (id, job_id, server_id, job_name, kind, archive_path, local_path, size_bytes, status, duration_ms, output_log, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 run.id,
                 run.job_id,
@@ -1197,6 +1392,7 @@ impl Database {
                 run.job_name,
                 run.kind,
                 run.archive_path,
+                run.local_path,
                 run.size_bytes as i64,
                 run.status,
                 run.duration_ms as i64,
@@ -1207,10 +1403,19 @@ impl Database {
         Ok(())
     }
 
+    pub fn update_backup_run_local_path(&self, run_id: &str, local_path: &str) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute(
+            "UPDATE backup_runs SET local_path = ?1 WHERE id = ?2",
+            params![local_path, run_id],
+        )?;
+        Ok(())
+    }
+
     pub fn list_backup_runs(&self, server_id: &str, limit: usize) -> AppResult<Vec<BackupRunRecord>> {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         let mut stmt = conn.prepare(
-            "SELECT id, job_id, server_id, job_name, kind, archive_path, size_bytes, status, duration_ms, output_log, created_at
+            "SELECT id, job_id, server_id, job_name, kind, archive_path, local_path, size_bytes, status, duration_ms, output_log, created_at
              FROM backup_runs WHERE server_id = ?1 ORDER BY created_at DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![server_id, limit as i64], |r| {
@@ -1221,11 +1426,12 @@ impl Database {
                 job_name: r.get(3)?,
                 kind: r.get(4)?,
                 archive_path: r.get(5)?,
-                size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
-                status: r.get(7)?,
-                duration_ms: r.get::<_, i64>(8)?.max(0) as u64,
-                output_log: r.get(9)?,
-                created_at: r.get(10)?,
+                local_path: r.get(6)?,
+                size_bytes: r.get::<_, i64>(7)?.max(0) as u64,
+                status: r.get(8)?,
+                duration_ms: r.get::<_, i64>(9)?.max(0) as u64,
+                output_log: r.get(10)?,
+                created_at: r.get(11)?,
             })
         })?;
         let mut out = Vec::new();
@@ -1238,7 +1444,7 @@ impl Database {
     pub fn get_backup_run(&self, run_id: &str) -> AppResult<BackupRunRecord> {
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.query_row(
-            "SELECT id, job_id, server_id, job_name, kind, archive_path, size_bytes, status, duration_ms, output_log, created_at
+            "SELECT id, job_id, server_id, job_name, kind, archive_path, local_path, size_bytes, status, duration_ms, output_log, created_at
              FROM backup_runs WHERE id = ?1",
             params![run_id],
             |r| {
@@ -1249,11 +1455,12 @@ impl Database {
                     job_name: r.get(3)?,
                     kind: r.get(4)?,
                     archive_path: r.get(5)?,
-                    size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
-                    status: r.get(7)?,
-                    duration_ms: r.get::<_, i64>(8)?.max(0) as u64,
-                    output_log: r.get(9)?,
-                    created_at: r.get(10)?,
+                    local_path: r.get(6)?,
+                    size_bytes: r.get::<_, i64>(7)?.max(0) as u64,
+                    status: r.get(8)?,
+                    duration_ms: r.get::<_, i64>(9)?.max(0) as u64,
+                    output_log: r.get(10)?,
+                    created_at: r.get(11)?,
                 })
             },
         )
@@ -1615,7 +1822,8 @@ impl Database {
         let row: Option<AppSettings> = conn
             .query_row(
                 "SELECT auto_lock_mins, default_monitor_interval_secs, terminal_font_size,
-                        default_ssh_timeout_secs, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access
+                        default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray,
+                        auto_connect_on_unlock, run_snippets_directly, file_access
                  FROM app_settings WHERE id = 1",
                 [],
                 |r| {
@@ -1624,10 +1832,11 @@ impl Database {
                         default_monitor_interval_secs: r.get::<_, u32>(1)?,
                         terminal_font_size: r.get::<_, u32>(2)?,
                         default_ssh_timeout_secs: r.get::<_, u32>(3)?,
-                        minimize_to_tray: r.get(4)?,
-                        auto_connect_on_unlock: r.get(5)?,
-                        run_snippets_directly: r.get(6)?,
-                        file_access: match r.get::<_, i64>(7)? {
+                        confirm_dangerous_commands: r.get::<_, i64>(4)? != 0,
+                        minimize_to_tray: r.get::<_, i64>(5)? != 0,
+                        auto_connect_on_unlock: r.get(6)?,
+                        run_snippets_directly: r.get(7)?,
+                        file_access: match r.get::<_, i64>(8)? {
                             0 => FileAccess::Full,
                             2 => FileAccess::ContentReadOnly,
                             _ => FileAccess::ReadOnly,
@@ -1666,6 +1875,7 @@ impl Database {
             default_monitor_interval_secs: settings.default_monitor_interval_secs.clamp(2, 60),
             terminal_font_size: settings.terminal_font_size.clamp(11, 20),
             default_ssh_timeout_secs: settings.default_ssh_timeout_secs.clamp(5, 120),
+            confirm_dangerous_commands: settings.confirm_dangerous_commands,
             minimize_to_tray: settings.minimize_to_tray,
             auto_connect_on_unlock: settings.auto_connect_on_unlock,
             run_snippets_directly: settings.run_snippets_directly,
@@ -1673,13 +1883,14 @@ impl Database {
         };
         let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
         conn.execute(
-            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO app_settings (id, auto_lock_mins, default_monitor_interval_secs, terminal_font_size, default_ssh_timeout_secs, confirm_dangerous_commands, minimize_to_tray, auto_connect_on_unlock, run_snippets_directly, file_access)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 auto_lock_mins = excluded.auto_lock_mins,
                 default_monitor_interval_secs = excluded.default_monitor_interval_secs,
                 terminal_font_size = excluded.terminal_font_size,
                 default_ssh_timeout_secs = excluded.default_ssh_timeout_secs,
+                confirm_dangerous_commands = excluded.confirm_dangerous_commands,
                 minimize_to_tray = excluded.minimize_to_tray,
                 auto_connect_on_unlock = excluded.auto_connect_on_unlock,
                 run_snippets_directly = excluded.run_snippets_directly,
@@ -1689,6 +1900,7 @@ impl Database {
                 clamped.default_monitor_interval_secs,
                 clamped.terminal_font_size,
                 clamped.default_ssh_timeout_secs,
+                clamped.confirm_dangerous_commands,
                 clamped.minimize_to_tray,
                 clamped.auto_connect_on_unlock,
                 clamped.run_snippets_directly,
@@ -1894,6 +2106,11 @@ impl Database {
             )?;
         }
 
+        // 4d. Re-encrypt runbook notes, saved DB passwords and Time Machine snapshots
+        reencrypt_column(&tx, old_key, new_key, "server_notes", "content_ct", "content_nonce")?;
+        reencrypt_column(&tx, old_key, new_key, "db_connections", "password_ct", "password_nonce")?;
+        reencrypt_column(&tx, old_key, new_key, "config_backups", "content", "content_nonce")?;
+
         // 5. Update vault_meta verifier & salt
         tx.execute(
             "UPDATE vault_meta SET kdf_salt = ?1, verifier_ct = ?2, verifier_nonce = ?3 WHERE id = 1",
@@ -1954,7 +2171,7 @@ impl Database {
             let mut stmt = conn.prepare(
                 "SELECT id, name, group_name, tags_json, host, port, username, auth_type,
                         secret_ct, secret_nonce, passphrase_ct, passphrase_nonce,
-                        ssh_key_id, jump_server_id, host_key_fp, os_info, notes, created_at, updated_at
+                        ssh_key_id, jump_server_id, host_key_fp, os_info, notes, created_at, updated_at, cloudflare_tunnel, cloudflared_path
                  FROM servers ORDER BY created_at ASC",
             )?;
             let rows = stmt.query_map([], |r| {
@@ -1978,13 +2195,15 @@ impl Database {
                     r.get::<_, String>(16)?,
                     r.get::<_, i64>(17)?,
                     r.get::<_, i64>(18)?,
+                    r.get::<_, bool>(19)?,
+                    r.get::<_, Option<String>>(20)?,
                 ))
             })?;
             for item in rows {
                 let (
                     id, name, group_name, tags_json, host, port, username, auth_type,
                     sec_ct, sec_nonce, pp_ct, pp_nonce,
-                    ssh_key_id, jump_server_id, host_key_fp, os_info, notes, created_at, updated_at,
+                    ssh_key_id, jump_server_id, host_key_fp, os_info, notes, created_at, updated_at, cloudflare_tunnel, cloudflared_path,
                 ) = item?;
                 let secret_plain = match (sec_ct, sec_nonce) {
                     (Some(c), Some(n)) => Some(decrypt_string(master_key, &c, &n)?),
@@ -2008,6 +2227,8 @@ impl Database {
                     passphrase_plain,
                     ssh_key_id,
                     jump_server_id,
+                    cloudflare_tunnel,
+                    cloudflared_path,
                     host_key_fp,
                     os_info,
                     notes,
@@ -2042,7 +2263,7 @@ impl Database {
         let mut backup_jobs = Vec::new();
         {
             let mut stmt = conn.prepare(
-                "SELECT id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, rclone_remote, keep_last, created_at
+                "SELECT id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, local_dir, rclone_remote, keep_last, created_at
                  FROM backup_jobs",
             )?;
             let rows = stmt.query_map([], |r| {
@@ -2055,9 +2276,10 @@ impl Database {
                     docker_container: r.get(5)?,
                     db_user: r.get(6)?,
                     dest_dir: r.get(7)?,
-                    rclone_remote: r.get(8)?,
-                    keep_last: r.get::<_, u32>(9)?,
-                    created_at: r.get(10)?,
+                    local_dir: r.get(8)?,
+                    rclone_remote: r.get(9)?,
+                    keep_last: r.get::<_, u32>(10)?,
+                    created_at: r.get(11)?,
                 })
             })?;
             for item in rows {
@@ -2205,6 +2427,7 @@ impl Database {
 
         // 2. Servers
         for s in &payload.servers {
+            crate::ssh::cloudflare::validate_config(s.cloudflare_tunnel, &s.host, s.jump_server_id.as_deref())?;
             let (sec_ct, sec_nonce) = match s.secret_plain.as_deref() {
                 Some(sec) if !sec.is_empty() => {
                     let (c, n) = encrypt_string(master_key, sec)?;
@@ -2224,20 +2447,23 @@ impl Database {
                 "INSERT INTO servers (
                     id, name, group_name, tags_json, host, port, username, auth_type,
                     secret_ct, secret_nonce, passphrase_ct, passphrase_nonce,
-                    ssh_key_id, jump_server_id, host_key_fp, os_info, notes, created_at, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                    ssh_key_id, jump_server_id, host_key_fp, os_info, notes, created_at, updated_at, cloudflare_tunnel, cloudflared_path
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
                  ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, group_name = excluded.group_name, tags_json = excluded.tags_json,
                     host = excluded.host, port = excluded.port, username = excluded.username, auth_type = excluded.auth_type,
                     secret_ct = excluded.secret_ct, secret_nonce = excluded.secret_nonce,
                     passphrase_ct = excluded.passphrase_ct, passphrase_nonce = excluded.passphrase_nonce,
                     ssh_key_id = excluded.ssh_key_id, jump_server_id = excluded.jump_server_id,
+                    cloudflare_tunnel = excluded.cloudflare_tunnel,
                     host_key_fp = excluded.host_key_fp, os_info = excluded.os_info, notes = excluded.notes,
                     updated_at = excluded.updated_at",
                 params![
                     s.id, s.name, s.group_name, tags_json, s.host, s.port, s.username, s.auth_type,
                     sec_ct, sec_nonce, pp_ct, pp_nonce,
-                    s.ssh_key_id, s.jump_server_id, s.host_key_fp, s.os_info, s.notes, s.created_at, s.updated_at
+                    s.ssh_key_id, s.jump_server_id, s.host_key_fp, s.os_info, s.notes, s.created_at, s.updated_at, s.cloudflare_tunnel,
+                    // Never taken from the file: it names a program that connecting would run.
+                    None::<String>
                 ],
             )?;
             summary.servers_imported += 1;
@@ -2259,15 +2485,15 @@ impl Database {
         // 4. Backup Jobs
         for j in &payload.backup_jobs {
             tx.execute(
-                "INSERT INTO backup_jobs (id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, rclone_remote, keep_last, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                "INSERT INTO backup_jobs (id, server_id, name, kind, source_target, docker_container, db_user, dest_dir, local_dir, rclone_remote, keep_last, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                  ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, kind = excluded.kind, source_target = excluded.source_target,
                     docker_container = excluded.docker_container, db_user = excluded.db_user,
-                    dest_dir = excluded.dest_dir, rclone_remote = excluded.rclone_remote, keep_last = excluded.keep_last",
+                    dest_dir = excluded.dest_dir, local_dir = excluded.local_dir, rclone_remote = excluded.rclone_remote, keep_last = excluded.keep_last",
                 params![
                     j.id, j.server_id, j.name, j.kind, j.source_target, j.docker_container,
-                    j.db_user, j.dest_dir, j.rclone_remote, j.keep_last, j.created_at
+                    j.db_user, j.dest_dir, j.local_dir, j.rclone_remote, j.keep_last, j.created_at
                 ],
             )?;
             summary.backup_jobs_imported += 1;
@@ -2592,6 +2818,412 @@ impl Database {
                 nonce
             ],
         )?;
+        Ok(())
+    }
+
+    pub fn db_path(&self) -> &Path {
+        &self.path
+    }
+
+    // ─── Deploy Projects ────────────────────────────────────────────────
+
+    pub fn list_deploy_projects(&self, server_id: Option<&str>) -> AppResult<Vec<DeployProjectRecord>> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let mut out = Vec::new();
+        let sql = if server_id.is_some() {
+            "SELECT id, server_id, name, repo_dir, branch, build_cmd, last_commit, last_status, last_deployed_at, created_at FROM deploy_projects WHERE server_id = ?1 ORDER BY created_at DESC"
+        } else {
+            "SELECT id, server_id, name, repo_dir, branch, build_cmd, last_commit, last_status, last_deployed_at, created_at FROM deploy_projects ORDER BY created_at DESC"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<DeployProjectRecord> {
+            Ok(DeployProjectRecord {
+                id: r.get(0)?,
+                server_id: r.get(1)?,
+                name: r.get(2)?,
+                repo_dir: r.get(3)?,
+                branch: r.get(4)?,
+                build_cmd: r.get(5)?,
+                last_commit: r.get(6)?,
+                last_status: r.get(7)?,
+                last_deployed_at: r.get(8)?,
+                created_at: r.get(9)?,
+            })
+        };
+        if let Some(sid) = server_id {
+            for r in stmt.query_map(params![sid], map_row)? {
+                out.push(r?);
+            }
+        } else {
+            for r in stmt.query_map([], map_row)? {
+                out.push(r?);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_deploy_project(&self, input: &UpsertDeployProjectInput) -> AppResult<DeployProjectRecord> {
+        let name = input.name.trim();
+        let repo_dir = input.repo_dir.trim();
+        if name.is_empty() || repo_dir.is_empty() {
+            return Err(AppError::InvalidInput("Project name and directory are required.".into()));
+        }
+        let branch = if input.branch.trim().is_empty() { "main" } else { input.branch.trim() };
+        let id = input
+            .id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+        let now = Utc::now().timestamp();
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute(
+            "INSERT INTO deploy_projects (id, server_id, name, repo_dir, branch, build_cmd, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name, repo_dir = excluded.repo_dir,
+               branch = excluded.branch, build_cmd = excluded.build_cmd",
+            params![id, input.server_id, name, repo_dir, branch, input.build_cmd.trim(), now],
+        )?;
+        Ok(DeployProjectRecord {
+            id,
+            server_id: input.server_id.clone(),
+            name: name.to_string(),
+            repo_dir: repo_dir.to_string(),
+            branch: branch.to_string(),
+            build_cmd: input.build_cmd.trim().to_string(),
+            last_commit: String::new(),
+            last_status: String::new(),
+            last_deployed_at: None,
+            created_at: now,
+        })
+    }
+
+    pub fn record_deploy_result(&self, project_id: &str, commit: &str, ok: bool) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let now = Utc::now().timestamp();
+        conn.execute(
+            "UPDATE deploy_projects SET last_commit = ?2, last_status = ?3, last_deployed_at = ?4 WHERE id = ?1",
+            params![project_id, commit, if ok { "ok" } else { "error" }, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_deploy_project(&self, id: &str) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute("DELETE FROM deploy_projects WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // ─── Uptime Monitors ────────────────────────────────────────────────
+
+    pub fn list_uptime_monitors(&self) -> AppResult<Vec<UptimeMonitorRecord>> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, name, url, expected_status, interval_secs, enabled, last_status, last_latency_ms, ssl_days_left, last_ok, last_error, last_checked_at, created_at
+             FROM uptime_monitors ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let last_ok_int: Option<i64> = r.get(9)?;
+            Ok(UptimeMonitorRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                url: r.get(2)?,
+                expected_status: r.get(3)?,
+                interval_secs: r.get(4)?,
+                enabled: r.get::<_, i64>(5)? != 0,
+                last_status: r.get(6)?,
+                last_latency_ms: r.get(7)?,
+                ssl_days_left: r.get(8)?,
+                last_ok: last_ok_int.map(|v| v != 0),
+                last_error: r.get(10)?,
+                last_checked_at: r.get(11)?,
+                created_at: r.get(12)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_uptime_monitor(&self, input: &UpsertUptimeMonitorInput) -> AppResult<UptimeMonitorRecord> {
+        let name = input.name.trim();
+        let url = input.url.trim();
+        if name.is_empty() || !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err(AppError::InvalidInput("Valid name and http(s):// URL are required.".into()));
+        }
+        let id = input
+            .id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+        let now = Utc::now().timestamp();
+        let expected = if input.expected_status <= 0 { 200 } else { input.expected_status };
+        let interval = input.interval_secs.clamp(15, 3600);
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute(
+            "INSERT INTO uptime_monitors (id, name, url, expected_status, interval_secs, enabled, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name, url = excluded.url, expected_status = excluded.expected_status,
+               interval_secs = excluded.interval_secs, enabled = excluded.enabled",
+            params![id, name, url, expected, interval, if input.enabled { 1i64 } else { 0i64 }, now],
+        )?;
+        Ok(UptimeMonitorRecord {
+            id,
+            name: name.to_string(),
+            url: url.to_string(),
+            expected_status: expected,
+            interval_secs: interval,
+            enabled: input.enabled,
+            last_status: None,
+            last_latency_ms: None,
+            ssl_days_left: None,
+            last_ok: None,
+            last_error: String::new(),
+            last_checked_at: None,
+            created_at: now,
+        })
+    }
+
+    pub fn update_uptime_result(&self, id: &str, res: &UptimeCheckResult) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let now = Utc::now().timestamp();
+        conn.execute(
+            "UPDATE uptime_monitors SET last_status = ?2, last_latency_ms = ?3, ssl_days_left = ?4, last_ok = ?5, last_error = ?6, last_checked_at = ?7 WHERE id = ?1",
+            params![
+                id,
+                res.status_code,
+                res.latency_ms,
+                res.ssl_days_left,
+                if res.ok { 1i64 } else { 0i64 },
+                res.error,
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_uptime_monitor(&self, id: &str) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute("DELETE FROM uptime_monitors WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // ─── Encrypted Per-Server Runbook Notes ─────────────────────────────
+
+    pub fn get_server_note(&self, server_id: &str, master_key: &[u8; 32]) -> AppResult<String> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let row: Option<(String, String)> = conn
+            .query_row(
+                "SELECT content_ct, content_nonce FROM server_notes WHERE server_id = ?1",
+                params![server_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        match row {
+            Some((ct, nonce)) => decrypt_string(master_key, &ct, &nonce),
+            None => Ok(String::new()),
+        }
+    }
+
+    pub fn save_server_note(
+        &self,
+        server_id: &str,
+        content: &str,
+        master_key: &[u8; 32],
+    ) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let (ct, nonce) = encrypt_string(master_key, content)?;
+        let now = Utc::now().timestamp();
+        conn.execute(
+            "INSERT INTO server_notes (server_id, content_ct, content_nonce, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(server_id) DO UPDATE SET
+               content_ct = excluded.content_ct,
+               content_nonce = excluded.content_nonce,
+               updated_at = excluded.updated_at",
+            params![server_id, ct, nonce, now],
+        )?;
+        Ok(())
+    }
+
+    // ─── MCP Auto-Approve Rules ─────────────────────────────────────────
+
+    pub fn list_mcp_auto_approve_rules(&self) -> AppResult<Vec<McpAutoApproveRule>> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, tool_name, pattern, created_at FROM mcp_auto_approve_rules ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(McpAutoApproveRule {
+                id: r.get(0)?,
+                tool_name: r.get(1)?,
+                pattern: r.get(2)?,
+                created_at: r.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn add_mcp_auto_approve_rule(
+        &self,
+        tool_name: &str,
+        pattern: &str,
+    ) -> AppResult<McpAutoApproveRule> {
+        let t = tool_name.trim();
+        let p = pattern.trim();
+        if p.is_empty() || p.len() > 200 {
+            return Err(AppError::InvalidInput("Pattern must be 1..200 chars.".into()));
+        }
+        let safe_tool = match t {
+            "exec_command" | "sftp_write_file" | "pm2_action" | "*" => t,
+            other => return Err(AppError::InvalidInput(format!("Unsupported tool for rule: {other}"))),
+        };
+        let id = Uuid::new_v4().to_string();
+        let now = Utc::now().timestamp();
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute(
+            "INSERT INTO mcp_auto_approve_rules (id, tool_name, pattern, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![id, safe_tool, p, now],
+        )?;
+        Ok(McpAutoApproveRule {
+            id,
+            tool_name: safe_tool.to_string(),
+            pattern: p.to_string(),
+            created_at: now,
+        })
+    }
+
+    pub fn delete_mcp_auto_approve_rule(&self, id: &str) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute("DELETE FROM mcp_auto_approve_rules WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // ─── Encrypted Saved Database Profiles per VPS ──────────────────────
+
+    pub fn list_db_connections(
+        &self,
+        server_id: &str,
+        master_key: &[u8; 32],
+    ) -> AppResult<Vec<DbConnectionProfile>> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, server_id, name, engine, host, port, username, password_ct, password_nonce, database_name, docker_container, created_at
+             FROM db_connections WHERE server_id = ?1 ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map(params![server_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, u16>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, String>(9)?,
+                r.get::<_, String>(10)?,
+                r.get::<_, i64>(11)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for item in rows {
+            let (id, srv_id, name, engine, host, port, username, ct, nonce, database, docker_container, created_at) = item?;
+            let password = if !ct.is_empty() && !nonce.is_empty() {
+                decrypt_string(master_key, &ct, &nonce).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            out.push(DbConnectionProfile {
+                id,
+                server_id: srv_id,
+                name,
+                engine,
+                host,
+                port,
+                username,
+                password,
+                database,
+                docker_container,
+                created_at,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_db_connection(
+        &self,
+        input: &UpsertDbConnectionInput,
+        master_key: &[u8; 32],
+    ) -> AppResult<DbConnectionProfile> {
+        let name = input.name.trim();
+        if name.is_empty() {
+            return Err(AppError::InvalidInput("Tên kết nối không được để trống.".into()));
+        }
+        let id = input
+            .id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+        let now = Utc::now().timestamp();
+        let (ct, nonce) = if input.password.is_empty() {
+            (String::new(), String::new())
+        } else {
+            encrypt_string(master_key, &input.password)?
+        };
+        let host = if input.host.trim().is_empty() { "127.0.0.1" } else { input.host.trim() };
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute(
+            "INSERT INTO db_connections (id, server_id, name, engine, host, port, username, password_ct, password_nonce, database_name, docker_container, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, engine = excluded.engine, host = excluded.host, port = excluded.port,
+                username = excluded.username, password_ct = excluded.password_ct, password_nonce = excluded.password_nonce,
+                database_name = excluded.database_name, docker_container = excluded.docker_container",
+            params![
+                id,
+                input.server_id,
+                name,
+                input.engine.trim(),
+                host,
+                input.port,
+                input.username.trim(),
+                ct,
+                nonce,
+                input.database.trim(),
+                input.docker_container.trim(),
+                now
+            ],
+        )?;
+        Ok(DbConnectionProfile {
+            id,
+            server_id: input.server_id.clone(),
+            name: name.to_string(),
+            engine: input.engine.trim().to_string(),
+            host: host.to_string(),
+            port: input.port,
+            username: input.username.trim().to_string(),
+            password: input.password.clone(),
+            database: input.database.trim().to_string(),
+            docker_container: input.docker_container.trim().to_string(),
+            created_at: now,
+        })
+    }
+
+    pub fn delete_db_connection(&self, id: &str) -> AppResult<()> {
+        let conn = self.conn.lock().map_err(|_| AppError::Db("DB lock poisoned".into()))?;
+        conn.execute("DELETE FROM db_connections WHERE id = ?1", params![id])?;
         Ok(())
     }
 }

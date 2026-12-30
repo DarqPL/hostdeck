@@ -32,8 +32,8 @@ export const VaultGate: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password.length < 6) {
-      setError(translate(lang, "vaultGate.atLeast6Characters"));
+    if (isSetup && password.length < 8) {
+      setError(translate(lang, "vaultGate.atLeast8Characters"));
       return;
     }
     if (isSetup && password !== confirmPassword) {

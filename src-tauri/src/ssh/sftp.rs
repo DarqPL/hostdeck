@@ -233,6 +233,7 @@ pub async fn read_file_base64(pool: &SshPool, server_id: &str, path: &str) -> Ap
 pub async fn write_text_file_with_backup(
     pool: &SshPool,
     db: &Database,
+    master_key: &[u8; 32],
     server_id: &str,
     path: &str,
     content: &str,
@@ -244,16 +245,24 @@ pub async fn write_text_file_with_backup(
 
     // Config Time-Machine: snapshot previous remote content before overwriting
     let mut backup_id = None;
-    if let Ok(existing_bytes) = sftp.read(path).await {
-        if existing_bytes.len() as u64 <= MAX_EDITOR_FILE_BYTES {
-            let existing_text = String::from_utf8_lossy(&existing_bytes).to_string();
-            let note = if backup_note.trim().is_empty() {
-                "Auto-backup before save".to_string()
-            } else {
-                backup_note.trim().to_string()
-            };
-            backup_id = db.save_config_backup(server_id, path, &existing_text, &note)?;
+    let cannot_check = |e| AppError::Sftp(format!("Cannot snapshot {path}, nothing was written: {e}"));
+    if sftp.try_exists(path).await.map_err(cannot_check)? {
+        let size = sftp.metadata(path).await.map_err(cannot_check)?.len();
+        if size > MAX_EDITOR_FILE_BYTES {
+            return Err(AppError::InvalidInput(format!(
+                "{path} is too large to snapshot ({size} bytes; max 5 MB). Nothing was written."
+            )));
         }
+        let existing_bytes = sftp.read(path).await.map_err(cannot_check)?;
+        // The editor shows such a file with replacement characters; saving would corrupt it.
+        let existing_text = String::from_utf8(existing_bytes).map_err(|_| {
+            AppError::InvalidInput(format!("{path} is not UTF-8 text. Nothing was written."))
+        })?;
+        let note = match backup_note.trim() {
+            "" => "Auto-backup before save",
+            note => note,
+        };
+        backup_id = db.save_config_backup(master_key, server_id, path, &existing_text, note)?;
     }
 
     sftp.write(path, content.as_bytes())
@@ -297,11 +306,17 @@ pub async fn rename(
     Ok(())
 }
 
-pub async fn delete_entry(pool: &SshPool, server_id: &str, path: &str, is_dir: bool) -> AppResult<()> {
+pub async fn delete_entry(pool: &SshPool, server_id: &str, path: &str) -> AppResult<()> {
     if path == "/" || path.trim().is_empty() {
         return Err(AppError::InvalidInput("Refusing to delete root directory /".into()));
     }
     let sftp = open_sftp_session(pool, server_id).await?;
+    // lstat, so that deleting a link to a folder removes the link and not the folder's contents
+    let is_dir = sftp
+        .symlink_metadata(path)
+        .await
+        .map_err(|e| AppError::Sftp(format!("Cannot stat {path}: {e}")))?
+        .is_dir();
     let res = if is_dir {
         remove_dir_recursive(&sftp, path).await
     } else {
@@ -404,7 +419,11 @@ async fn upload_single_on_session(
             .map_err(|e| AppError::Sftp(format!("Remote write failed: {e}")))?;
         total += n as u64;
     }
-    let _ = remote.close().await;
+    // Writes are queued; a full disk is only reported here.
+    remote
+        .close()
+        .await
+        .map_err(|e| AppError::Sftp(format!("Upload to {remote_path} failed: {e}")))?;
     Ok(total)
 }
 

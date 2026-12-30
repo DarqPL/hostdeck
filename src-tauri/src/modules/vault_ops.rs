@@ -25,6 +25,16 @@ pub enum FileAccess {
     ContentReadOnly = 2,
 }
 
+impl Default for FileAccess {
+    fn default() -> Self {
+        Self::Full
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -32,12 +42,15 @@ pub struct AppSettings {
     pub default_monitor_interval_secs: u32,
     pub terminal_font_size: u32,
     pub default_ssh_timeout_secs: u32,
+    #[serde(default = "default_true")]
+    pub confirm_dangerous_commands: bool,
     #[serde(default)]
     pub minimize_to_tray: bool,
     #[serde(default)]
     pub auto_connect_on_unlock: bool,
     #[serde(default)]
     pub run_snippets_directly: bool,
+    #[serde(default)]
     pub file_access: FileAccess,
 }
 
@@ -48,6 +61,7 @@ impl Default for AppSettings {
             default_monitor_interval_secs: 3,
             terminal_font_size: 13,
             default_ssh_timeout_secs: 15,
+            confirm_dangerous_commands: true,
             minimize_to_tray: false,
             auto_connect_on_unlock: false,
             run_snippets_directly: false,
@@ -122,6 +136,10 @@ pub struct PortableServer {
     pub passphrase_plain: Option<String>,
     pub ssh_key_id: Option<String>,
     pub jump_server_id: Option<String>,
+    #[serde(default)]
+    pub cloudflare_tunnel: bool,
+    #[serde(default)]
+    pub cloudflared_path: Option<String>,
     pub host_key_fp: Option<String>,
     pub os_info: Option<String>,
     pub notes: String,

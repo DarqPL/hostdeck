@@ -9,6 +9,7 @@ import {
   Loader2,
   Play,
   Plug,
+  Plus,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -21,6 +22,7 @@ import {
 import { api } from "../../lib/api";
 import { extractErrorMessage } from "../../lib/format";
 import type {
+  McpAutoApproveRule,
   McpExposedTool,
   McpLocalSelfTestResult,
   McpLocalServerStatus,
@@ -31,7 +33,6 @@ import { StatusBadge } from "../ui/Primitives";
 
 type ClientSnippetKind = "http" | "claude-desktop" | "claude-code";
 type PermissionMode = "read_only" | "ask" | "full";
-
 
 export const AiOpsView: React.FC = () => {
   const { lang, hideIps, pushToast, askConfirm, appSettings } = useAppStore();
@@ -46,12 +47,19 @@ export const AiOpsView: React.FC = () => {
   const [snippetKind, setSnippetKind] = useState<ClientSnippetKind>("http");
   const [selectedCall, setSelectedCall] = useState<McpServerCallLog | null>(null);
   const [restoringBackup, setRestoringBackup] = useState(false);
+  const [autoRules, setAutoRules] = useState<McpAutoApproveRule[]>([]);
+  const [ruleTool, setRuleTool] = useState("exec_command");
+  const [rulePattern, setRulePattern] = useState("");
 
   const loadStatus = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const st = await api.mcpLocalStatus();
+      const [st, rules] = await Promise.all([
+        api.mcpLocalStatus(),
+        api.mcpListAutoApproveRules().catch(() => [] as McpAutoApproveRule[]),
+      ]);
       setStatus(st);
+      setAutoRules(rules);
       setPortInput(String(st.port));
     } catch (err) {
       if (!silent) pushToast("error", extractErrorMessage(err));
@@ -184,6 +192,28 @@ export const AiOpsView: React.FC = () => {
       pushToast("error", extractErrorMessage(err));
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleAddRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rulePattern.trim()) return;
+    try {
+      await api.mcpAddAutoApproveRule(ruleTool, rulePattern.trim());
+      setRulePattern("");
+      await loadStatus(true);
+      pushToast("success", lang === "vi" ? "Đã thêm luật tự duyệt." : "Auto-approve rule added.");
+    } catch (err) {
+      pushToast("error", extractErrorMessage(err));
+    }
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    try {
+      await api.mcpDeleteAutoApproveRule(id);
+      await loadStatus(true);
+    } catch (err) {
+      pushToast("error", extractErrorMessage(err));
     }
   };
 
@@ -616,6 +646,63 @@ export const AiOpsView: React.FC = () => {
 
             <p className="text-[11px] text-muted">{snippetHint}</p>
           </div>
+
+          {/* Auto-Approve Rules (Ask Mode) */}
+          {currentMode === "ask" && (
+            <div className="space-y-2.5 rounded-xl border border-border bg-surface p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-foreground">
+                  {lang === "vi" ? "Luật tự duyệt (không hỏi lại)" : "Auto-Approve Rules"} ({autoRules.length})
+                </span>
+                <span className="font-mono-code text-[10px] text-muted">* wildcard</span>
+              </div>
+              <form onSubmit={(e) => void handleAddRule(e)} className="flex flex-wrap gap-2">
+                <select
+                  value={ruleTool}
+                  onChange={(e) => setRuleTool(e.target.value)}
+                  className="np-input h-8 rounded-lg px-2 text-xs"
+                >
+                  <option value="exec_command">exec_command</option>
+                  <option value="pm2_action">pm2_action</option>
+                  <option value="sftp_write_file">sftp_write_file</option>
+                  <option value="*">* (all)</option>
+                </select>
+                <input
+                  value={rulePattern}
+                  onChange={(e) => setRulePattern(e.target.value)}
+                  placeholder={lang === "vi" ? "vd: pm2 reload * hoặc git status" : "e.g. pm2 reload * or /etc/nginx/*"}
+                  className="np-input h-8 min-w-[180px] flex-1 rounded-lg px-2.5 font-mono-code text-xs"
+                />
+                <button
+                  type="submit"
+                  className="np-btn inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium"
+                >
+                  <Plus className="size-3.5" />
+                  <span>{lang === "vi" ? "Thêm" : "Add"}</span>
+                </button>
+              </form>
+              {autoRules.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {autoRules.map((r) => (
+                    <span
+                      key={r.id}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 font-mono-code text-[11px] text-foreground"
+                    >
+                      <span className="text-primary">{r.toolName}</span>
+                      <span>{r.pattern}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteRule(r.id)}
+                        className="cursor-pointer text-muted hover:text-danger"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Incoming MCP Call Log */}
           <div className="flex min-h-[220px] flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">

@@ -98,7 +98,7 @@ export const AboutView: React.FC = () => {
     },
   ];
 
-  const versionSummary = `Hostdeck v${APP_VERSION} · Windows (64-bit)`;
+  const versionSummary = `Hostdeck v${APP_VERSION}`;
 
   return (
     <div className="h-full overflow-y-auto p-4 lg:p-5">

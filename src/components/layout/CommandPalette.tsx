@@ -25,6 +25,8 @@ import {
   Info,
   SquareTerminal,
   FileKey2,
+  GitBranch,
+  HardDrive,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useT } from "../../lib/i18n";
@@ -95,6 +97,8 @@ export const CommandPalette: React.FC = () => {
       { id: "nav-alerts", label: t("sec.alerts"), subtitle: "Telegram, Discord, Webhook", group: gTools, icon: Bell, onSelect: () => setActiveSection("alerts") },
       { id: "nav-diagnostics", label: t("sec.diagnostics"), subtitle: "Disk I/O, CPU, Ping, DNS, SSL, HTTP", group: gTools, icon: Gauge, onSelect: () => setActiveSection("diagnostics") },
       { id: "nav-ai", label: t("sec.ai"), subtitle: translate(lang, "commandPalette.connectAntigravityCursorClaudeDesktopClaudeCodeTo"), group: gTools, icon: Plug, onSelect: () => setActiveSection("ai") },
+      { id: "nav-deploy", label: t("sec.deploy"), subtitle: "Git Pull Deploy · Uptime HTTP · Runbook Notes", group: gTools, icon: GitBranch, onSelect: () => setActiveSection("deploy") },
+      { id: "nav-database", label: t("sec.database"), subtitle: "MySQL · PostgreSQL · Redis", group: gTools, icon: HardDrive, onSelect: () => setActiveSection("database") },
       { id: "nav-agent", label: t("sec.agent"), subtitle: "127.0.0.1:9199", group: gTools, icon: Zap, onSelect: () => setActiveSection("agent") },
       { id: "nav-keys", label: t("sec.keys"), subtitle: "Ed25519 / OpenSSH", group: gSec, icon: KeyRound, onSelect: () => setActiveSection("keys") },
       { id: "nav-audit", label: t("sec.audit"), subtitle: translate(lang, "commandPalette.localActionHistory"), group: gSec, icon: ScrollText, onSelect: () => setActiveSection("audit") },

@@ -10,6 +10,7 @@ export const McpApprovalModal: React.FC = () => {
   const { vault, lang, pushToast } = useAppStore();
   const [queue, setQueue] = useState<McpApprovalRequest[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [rememberRule, setRememberRule] = useState(false);
 
   useEffect(() => {
     if (!vault.unlocked) {
@@ -51,10 +52,17 @@ export const McpApprovalModal: React.FC = () => {
   const current = queue[0];
   if (!current) return null;
 
+  // Stored rules read `*` as a wildcard, so such a command cannot be remembered as itself.
+  const canRemember = current.subject.trim() !== "" && !current.subject.includes("*");
+
   const resolve = async (approved: boolean) => {
     setBusyId(current.id);
     try {
+      if (approved && rememberRule && canRemember) {
+        await api.mcpAddAutoApproveRule(current.tool, current.subject.trim()).catch(() => {});
+      }
       await api.mcpLocalResolveApproval(current.id, approved);
+      setRememberRule(false);
       setQueue((prev) => prev.filter((x) => x.id !== current.id));
       pushToast(
         approved ? "info" : "warning",
@@ -140,7 +148,20 @@ export const McpApprovalModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-border bg-surface px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-5 py-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted hover:text-foreground">
+            <input
+              type="checkbox"
+              checked={rememberRule && canRemember}
+              disabled={!canRemember}
+              onChange={(e) => setRememberRule(e.target.checked)}
+              className="rounded accent-primary"
+            />
+            <span>
+              {lang === "vi" ? "Luôn cho phép đúng yêu cầu này" : "Always allow this exact request"}
+            </span>
+          </label>
+          <div className="flex items-center gap-2">
           <button
             type="button"
             disabled={busyId === current.id}
@@ -159,6 +180,7 @@ export const McpApprovalModal: React.FC = () => {
             <Check className="size-3.5" />
             <span>{translate(lang, "mcpApprovalModal.approveRun")}</span>
           </button>
+          </div>
         </div>
       </div>
     </div>

@@ -24,6 +24,8 @@ import {
   Info,
   SquareTerminal,
   FileKey2,
+  GitBranch,
+  HardDrive,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useT } from "../../lib/i18n";
@@ -36,6 +38,9 @@ const TAB_ICONS: Record<ActiveSection, React.ComponentType<{ className?: string 
   env: FileKey2,
   docker: Container,
   podman: Container,
+  ai: Plug,
+  deploy: GitBranch,
+  database: HardDrive,
   proxy: Globe,
   backups: Database,
   security: Shield,
@@ -47,7 +52,6 @@ const TAB_ICONS: Record<ActiveSection, React.ComponentType<{ className?: string 
   batch: Radio,
   alerts: Bell,
   diagnostics: Gauge,
-  ai: Plug,
   agent: Zap,
   keys: KeyRound,
   audit: ScrollText,
@@ -66,6 +70,8 @@ const QUICK_OPEN_LIST: ActiveSection[] = [
   "proxy",
   "security",
   "ai",
+  "deploy",
+  "database",
   "services",
   "tmux",
   "ports",
@@ -87,6 +93,7 @@ export const WorkspaceTabs: React.FC = () => {
     setActiveSection,
     closeTab,
     closeTabs,
+    closeAllTabs,
     servers,
     selectedServerId,
   } = useAppStore();
@@ -239,6 +246,14 @@ export const WorkspaceTabs: React.FC = () => {
               if (items.length) items[(index + step + items.length) % items.length].focus();
             }
           }}>
+          <button type="button" role="menuitem" tabIndex={-1}
+            onClick={() => {
+              closeTab(context.section);
+              dismissContext();
+            }}
+            className="block h-8 w-full rounded-lg px-2.5 text-left text-xs hover:bg-item-hover focus-visible:bg-item-hover">
+            {t("tabs.close")}
+          </button>
           {(["others", "left", "right"] as const).map((scope) => (
             <button key={scope} type="button" role="menuitem" tabIndex={-1}
               disabled={scope === "left" ? targetIndex === 0 : scope === "right" ? targetIndex === openTabs.length - 1 : openTabs.length === 1}
@@ -250,6 +265,16 @@ export const WorkspaceTabs: React.FC = () => {
               {t(`tabs.close.${scope}`)}
             </button>
           ))}
+          <button type="button" role="menuitem" tabIndex={-1}
+            disabled={openTabs.length === 1 && openTabs[0] === "fleet"}
+            title={t("tabs.closeAllHint")}
+            onClick={() => {
+              closeAllTabs();
+              dismissContext();
+            }}
+            className="block h-8 w-full rounded-lg px-2.5 text-left text-xs hover:bg-item-hover focus-visible:bg-item-hover disabled:opacity-40">
+            {t("tabs.closeAll")}
+          </button>
         </div>
       )}
 

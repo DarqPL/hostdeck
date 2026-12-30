@@ -2,7 +2,7 @@
 
 **English** | [Tiếng Việt](README.vi.md)
 
-Desktop Linux VPS manager for Windows. Runs locally with no cloud sync and no required server agent.
+Desktop Linux VPS manager. Runs locally with no cloud sync and no required server agent.
 
 ![Hostdeck Overview](docs/screenshots/01-dashboard-dark.png)
 
@@ -15,38 +15,66 @@ Desktop Linux VPS manager for Windows. Runs locally with no cloud sync and no re
 
 ## Download & Requirements
 
-- **OS**: Windows 10 / 11 (64-bit, Microsoft Edge WebView2 included).
-- **Install**: Download `hostdeck-portable-x64.exe` (single portable file) or the Windows installer (`.exe` / `.msi`) from [Releases](https://github.com/ttkienn/hostdeck/releases).
-- **Supported VPS**: Any Linux server (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Alpine, etc.) accessible over SSH (Password, Private Key, Ed25519, or ProxyJump/Bastion).
-- **UI**: English / Vietnamese, Dark / Light theme, one-click Hide IP toggle for screenshots.
+- **OS**: Windows 10 / 11 (64-bit), macOS (`.dmg`), and Linux (`.deb` / `.AppImage`).
+- **Install**: Download `hostdeck-portable-x64.exe` (single portable file on Windows) or platform installers from [Releases](https://github.com/ttkienn/hostdeck/releases).
+- **Supported VPS**: Any Linux server (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Alpine, etc.) accessible over SSH (Password, OpenSSH / PuTTY `.ppk` key, Ed25519, ProxyJump/Bastion, or Cloudflare Access SSH).
+- **UI**: English / Vietnamese, Dark / Light theme, one-click Hide IP toggle for screenshots, and Production Safe Mode (Read-only lock).
+
+## Features
+
+| Feature | Status | Details |
+| --- | :---: | --- |
+| **SSH Vault & Import** | ✅ | Password, OpenSSH & PuTTY `.ppk`, ProxyJump/Bastion, Cloudflare Access SSH (`cloudflared`), `~/.ssh/config` import, Auto-Connect on unlock, TOFU |
+| **Monitoring & History Charts** | ✅ | Live fleet CPU/RAM/Disk polling, agentless Network RX/TX and 15m / 1h / 6h / 24h history |
+| **Process Manager** | ✅ | Search/filter live processes and send `SIGTERM` / `SIGKILL` |
+| **Multi-Tab SSH Terminal** | ✅ | Auto-switch on server click, tab context menu, horizontal/vertical split, `{{var}}` snippets, session log recording |
+| **Multi-VPS Broadcast & Batch** | ✅ | Run commands across multiple servers simultaneously |
+| **Dual-Pane SFTP & Editor** | ✅ | Editable Local & VPS path bars, drag-and-drop upload, `chmod`, extract/compress, Time Machine rollback |
+| **`.env` Editor, Grep, Sync & Diff** | ✅ | Masked `.env` table, remote `grep`, Local → VPS folder sync, cross-VPS file diff |
+| **`.env` Manager** | ✅ | Project scan, parsed key view, masked Monaco editor, conflict check, create/duplicate/rename/delete, compare, Time Machine, key search & restart reminder |
+| **Database Studio** | ✅ | MySQL/MariaDB, PostgreSQL & Redis (host/Docker), auto-detect, Data Grid, inline edit, DDL, SQL Console, CSV/JSON/SQL dump |
+| **Docker & Compose** | ✅ | Containers, Images, Volumes, Networks, Compose stacks, live logs, `exec` & container shell |
+| **Podman** | ✅ | Rootless/rootful Podman containers, images, volumes, networks, Compose & live logs |
+| **Cloudflare Tunnel** | ✅ | `cloudflared` (Token / `config.yml` / Docker), Edge POPs, ingress routes & logs |
+| **Nginx, Caddy & SSL** | ✅ | Reverse proxy (`nginx -t` + rollback), Let's Encrypt Certbot, `Caddyfile` validate & reload |
+| **Tailscale & WireGuard** | ✅ | Mesh peer status, interfaces & handshake inspection |
+| **PM2, Systemd & Multi-Log** | ✅ | PM2 controls & logs, systemd units, side-by-side dual-pane log tail (`journalctl`/PM2/Docker/`cloudflared`) |
+| **Tmux Session Manager** | ✅ | Sessions, windows & panes, attach in terminal tabs, live colored pane preview, special keys & input history |
+| **Git Deploy, Uptime & Notes** | ✅ | 1-click Git deploy, HTTP/SSL expiry monitor, encrypted per-server runbook notes |
+| **Local PC Backups & Restore** | ✅ | Auto-pull MySQL/PostgreSQL/MongoDB & folder backups straight to a local PC folder + direct restore |
+| **UFW Firewall & Active Connections** | ✅ | 60s anti-lockout auto-rollback, top-IP connection aggregator (DDoS) & 1-click UFW block |
+| **Fail2ban, Users & SSHD Hardening** | ✅ | Ban/unban IPs, Linux users, `authorized_keys` editor, `last` login log, SSHD config (`sshd -t`) |
+| **Open Ports & SSH Port Forwarding** | ✅ | Listening port scan (`ss -tulpn`) & 1-click local tunnel presets for DBs |
+| **Cron, Packages & Playbooks** | ✅ | `crontab` editor, `apt`/`dnf`/`yum`/`apk` updates, disk analyzer (`du`), hostname/timezone/swap, playbooks |
+| **Local MCP Server** | ✅ | 17 tools for Cursor / Antigravity / Claude (`db_query_readonly`), approval modal, wildcard Auto-Approve & Command Guard |
+| **Privacy & Safety Controls** | ✅ | Production Safe Mode (Read-only lock), Hide IP toggle, auto-lock, `.npvault` export/import, System Tray, signed Windows updates |
 
 ## How It Works
 
 ![How Hostdeck Works](docs/architecture.en.png)
 
-## What's new in 1.4.0
+## What's new in 1.4.1
 
-![Hostdeck v1.4.0 feature overview](docs/releases/v1.4.0-banner.png)
+![Hostdeck v1.4.1 feature overview](docs/releases/v1.4.1-banner.png)
 
-- **Tmux Session Manager**: manage sessions, windows, and panes, attach in terminal tabs, live colored pane preview, special keys, and input history.
-- **Smarter file browsers**: background folder sizes with progressive loading and caching, plus sort by name or size.
-- **`.env` Manager**: discover project env files, edit with conflict checks and Time Machine backups, create/duplicate/rename/delete, compare files, browse history/rollback, search keys across projects, and restart reminders.
+- **Upstream feature port**: added the missing features from upstream Hostdeck v1.2.2 — Database Studio, Local PC backups & restore, Deploy/Uptime/Runbook notes, Production Safe Mode, Process Manager, terminal history and recording, SFTP power tools, expanded MCP tools, and extra at-rest encryption.
+- **Existing fork features kept**: Tmux Session Manager, background folder sizes and sorting, `.env` Manager, Podman management, Files access modes, and signed Windows updates.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
-## Features
+## Feature Walkthrough
 
-### Monitoring & SSH Terminal
-- Agentless SSH metrics: total & per-core CPU, RAM/Cache/Swap, disk usage, network RX/TX, top processes, and local history charts (15m / 1h / 6h / 24h).
-- Multi-tab SSH terminal with horizontal/vertical split, search, saved command snippets, and multi-VPS broadcast / batch execution.
+### Monitoring, Processes & SSH Terminal
+- Agentless SSH metrics with local history charts (15m / 1h / 6h / 24h) and a searchable Process Manager (`SIGTERM` / `SIGKILL`).
+- Multi-tab SSH terminal that automatically switches (or opens) the matching shell when you click another server, supports horizontal/vertical split, `{{var}}` snippet templates, optional session log recording, and multi-VPS broadcast / batch execution.
 - Quick server import from local `~/.ssh/config` or by pasting a full `ssh -i ~/.ssh/key root@host -p 2222` command.
-- Quick search (`Ctrl+K`) and optional **System Tray** mode on close to keep SSH Tunnels and the MCP server running in the background.
+- Quick search (`Ctrl+K`), **Production Safe Mode** (the backend refuses server-changing actions, MCP write tools included; the interactive terminal stays usable), and optional **System Tray** mode on close to keep SSH Tunnels and the MCP server running in the background.
 
-### Dual-Pane SFTP, Inline Editor & Time Machine
-- Side-by-side Windows and VPS file browsers, drag-and-drop file/folder uploads from Explorer, downloads, `chmod`, and hidden file toggle.
-- Folder sizes are calculated in the background for both local and VPS panes, so disk-heavy directories are easy to spot.
-- Click config files to edit them directly inside the app.
-- Automatically snapshots the previous version before every save so you can diff and roll back in one click.
+### Dual-Pane SFTP, `.env` Editor & Time Machine
+- Side-by-side Windows and VPS file browsers with editable path bars on both panes, drag-and-drop file/folder uploads from Explorer, downloads, `chmod`, and hidden file toggle.
+- Folder sizes are calculated in the background for both local and VPS panes, so disk-heavy directories are easy to spot, plus sort by name or size.
+- Extract (`.zip`/`.tar.gz`/`.tgz`/`.tar.xz`) and compress (`.tar.gz`) archives directly on the VPS.
+- Inline code editor with automatic **Time Machine** snapshots before every save, **masked `.env` table editor** (`••••` toggle per value), **cross-VPS file diff**, remote **`grep`** text search, and **Local → VPS folder sync**.
 
 ![SFTP File Manager](docs/screenshots/03-sftp-files.png)
 
@@ -58,21 +86,41 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 - Compare env files to spot matching, missing, extra, and empty keys; browse Time Machine snapshots with a diff view and restore in one click.
 - Search key names across all scanned projects (locations only—values remain masked), and get a restart reminder after saving changes.
 
+### Database Studio (MySQL / PostgreSQL / Redis)
+- Auto-detects running MySQL/MariaDB, PostgreSQL, and Redis services (both host ports and Docker containers) and stores encrypted connection profiles per VPS.
+- Paginated, sortable, filterable Data Grid with read-only guard, inline cell editing, Insert/Delete rows, JSON Row Inspector, Structure/Indexes/DDL viewer, SQL Console (`Ctrl+Enter` + query history), Redis key editor/CLI, and export to **CSV / JSON / SQL `INSERT` / full `.sql` dump**.
+
+![Database Studio](docs/screenshots/11-database-studio.png)
+
 ### Docker & Docker Compose
 - Manage containers (start, stop, restart, remove, CPU/RAM stats), images (pull, remove, prune), volumes, networks, and Compose stacks.
 - Live log viewer with filter, inline `exec`, and interactive container shell in a terminal tab.
 
 ![Docker Manager](docs/screenshots/04-docker.png)
 
-### Cloudflare Tunnel & Nginx
+### Cloudflare Tunnel, Nginx, Caddy & VPN
 - **Cloudflare Tunnel**: Detects `cloudflared` (Zero Trust Dashboard token mode, local `config.yml`, or Docker container), shows active Edge POPs, ingress routes, token updates, and live logs.
 - **Nginx & SSL**: Create, toggle, and delete reverse proxy sites (`nginx -t` validated before reload with rollback on failure) and manage Let's Encrypt certificates via Certbot.
+- **Caddy & VPN**: Edit and validate `Caddyfile` with automatic reload, plus inspect Tailscale peers and WireGuard interfaces.
 
 ![Cloudflare Tunnel](docs/screenshots/05-cloudflare-tunnel.png)
 
-### PM2 & Systemd Services
+### Deploy, Uptime & Encrypted Runbook Notes
+- **Git Deploy**: Save repo path, branch, and build/reload command per server; check `git status` and deploy in one click.
+- **HTTP Uptime**: Track status codes, response latency, and remaining SSL certificate days.
+- **Runbook Notes**: Store per-server operational notes encrypted in your local vault.
+
+![Deploy and Uptime](docs/screenshots/12-deploy-uptime.png)
+
+### Local PC Backups & Restore
+- Configure folder (`tar.gz`) or database backups (MySQL, PostgreSQL, MongoDB — host or Docker) and automatically stream finished archives straight to a chosen folder on your PC (organized per VPS with auto-pruning).
+- Browse local archives, open them directly in Explorer/Finder, or **restore directly from a local backup file** on your computer.
+
+![Local PC Backups](docs/screenshots/13-local-backup.png)
+
+### PM2, Systemd & Multi-Log Tail
 - **PM2**: Lists Node.js / Next.js apps (status, cluster/fork mode, CPU, RAM, uptime, restarts) with `reload`, `restart`, `stop`, `start`, logs, and `flush`.
-- **Systemd & Logs**: Control Linux services, view unit files (`systemctl cat`), and query/filter `journalctl` logs.
+- **Systemd & Multi-Log**: Control Linux services, view unit files (`systemctl cat`), filter `journalctl`, and watch two log sources (`journalctl`, PM2, Docker, `cloudflared`) side by side.
 
 ![PM2 Manager](docs/screenshots/07-pm2.png)
 
@@ -86,20 +134,19 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ### Open Ports & SSH Local Port Forwarding
 - Scans listening TCP/UDP sockets (`ss -tulpn`), flags public `0.0.0.0` vs local `127.0.0.1` bindings, and checks UFW rule status.
-- One-click SSH local port forwarding presets for **MySQL** (`127.0.0.1:3307 -> 3306`), **PostgreSQL** (`5433 -> 5432`), **Redis** (`6380 -> 6379`), **MongoDB** (`27018 -> 27017`), or custom ports for DBeaver / TablePlus without exposing database ports publicly.
+- One-click SSH local port forwarding presets for **MySQL**, **PostgreSQL**, **Redis**, **MongoDB**, or custom ports without exposing database ports publicly.
 
 ![SSH Local Port Forwarding](docs/screenshots/08-ssh-tunnel.png)
 
-### UFW Firewall & Fail2ban
-- Manage UFW rules (Allow / Deny / Limit) with a **60-second auto-rollback** timer if unconfirmed to avoid locking yourself out of SSH.
-- Inspect Fail2ban jails, ban or unban IPs directly, and run basic SSH/firewall security checks.
+### Firewall, DDoS Connections, Users & SSHD Hardening
+- Manage UFW rules (Allow / Deny / Limit) with a **60-second auto-rollback** timer to avoid locking yourself out of SSH.
+- **Active Connections**: Aggregates top remote IPs (`ss -ntu`) with 1-click UFW blocking.
+- **Fail2ban, Users & SSHD**: Ban/unban Fail2ban IPs, inspect Linux users, edit `~/.ssh/authorized_keys`, review `last` logins, and apply SSHD hardening validated by `sshd -t`.
 
 ![UFW Firewall and Fail2ban](docs/screenshots/06-firewall.png)
 
-### Cron, Packages, Backups & Playbooks
-- Edit and test `crontab` entries, check `apt`/`dnf`/`yum`/`apk` updates, drill down disk usage (`du`), set hostname/timezone, and create swapfiles.
-- Configure directory (`tar.gz`) or database backups (PostgreSQL, MySQL, MongoDB, including Docker containers) with optional `rclone` sync and restore.
-- Built-in one-click playbooks for common setup tasks (disk cleanup, 2 GB swapfile, top 15 largest directories, install Docker, `cloudflared`, or PM2).
+### Cron, Packages & Playbooks
+- Edit and test `crontab` entries, check `apt`/`dnf`/`yum`/`apk` updates, drill down disk usage (`du`), set hostname/timezone, create swapfiles, and run built-in setup playbooks.
 
 ![Playbooks](docs/screenshots/10-playbooks.png)
 
@@ -154,15 +201,15 @@ claude mcp add --transport http hostdeck http://127.0.0.1:39281/mcp --header "Au
 
 | Mode | Tools | Behavior |
 | --- | --- | --- |
-| `Read-only` | 13 | Read-only access to metrics, logs, Docker, PM2, Cloudflare Tunnel, open ports, and SFTP reads. |
-| `Ask each` | 16 | Adds `exec_command`, `sftp_write_file`, and `pm2_action`. Every call opens an approval dialog in Hostdeck before running. |
-| `Full exec` | 16 | Runs write tools directly without prompting. |
+| `Read-only` | 14 | Read-only access to metrics, logs, Docker, PM2, Cloudflare Tunnel, open ports, SFTP reads, and read-only SQL/Redis queries (`db_query_readonly`). |
+| `Ask each` | 17 | Adds `exec_command`, `sftp_write_file`, and `pm2_action`. Prompts for approval before running, with optional wildcard **Auto-Approve Rules** (e.g. `pm2 reload *`). |
+| `Full exec` | 17 | Runs write tools directly without prompting. |
 
-- **Command Guard** (always active): blocks destructive commands (`rm -rf /`, `rm -fr /*`, `mkfs`, `dd` writing to `/dev/*`, `shutdown`/`reboot`/`poweroff`, fork bombs).
+- **Command Guard** (always active): blocks destructive commands (`rm -rf /`, `rm -fr /*`, `mkfs`, `dd` writing to `/dev/*`, `shutdown`/`reboot`/`poweroff`, fork bombs, recursive delete/chmod/chown of system directories). It catches accidents, it is not a sandbox: keep **Ask** mode on for agents you do not fully trust.
 - **Time Machine Rollback**: every `sftp_write_file` call saves a backup first, with a `Rollback` button inside the MCP call history.
 
 <details>
-<summary>List of 16 MCP Tools</summary>
+<summary>List of 17 MCP Tools</summary>
 
 | Tool | Type | Description |
 | --- | --- | --- |
@@ -179,6 +226,7 @@ claude mcp add --transport http hostdeck http://127.0.0.1:39281/mcp --header "Au
 | `list_ports` | Read | List open TCP/UDP ports (`ss -tulpn`) |
 | `sftp_list_dir` | Read | List directory contents on a VPS |
 | `sftp_read_file` | Read | Read a text or config file |
+| `db_query_readonly` | Read | Run read-only SQL (`SELECT`/`SHOW`/`EXPLAIN`) or Redis read commands |
 | `pm2_action` | Write | `reload` / `restart` / `stop` / `start` / `flush` a PM2 app |
 | `sftp_write_file` | Write | Write a file (auto Time Machine backup before save) |
 | `exec_command` | Write | Run a shell command over SSH (checked by Command Guard) |
@@ -190,7 +238,7 @@ claude mcp add --transport http hostdeck http://127.0.0.1:39281/mcp --header "Au
 ## Storage & Security
 
 - **Data file**: `%APPDATA%\com.nodepilot.app\nodepilot.db`
-- **Local encryption**: SSH passwords, private keys, MCP Bearer Token, and alert webhooks are encrypted with your master password and wiped from memory when locked.
+- **Local encryption**: SSH passwords, private keys, DB connection passwords, runbook notes, Time Machine snapshots, MCP Bearer Token, and alert webhooks are encrypted with your master password and wiped from memory when locked.
 - **Host key verification**: TOFU (Trust On First Use) alerts you immediately if a server's SSH fingerprint changes.
 - **Auto-lock**: Locks the vault and closes active SSH sessions after inactivity (15 minutes by default, configurable in Settings).
 - **Backup & transfer**: Export/import all vault data as a password-protected `.npvault` file in **Settings**.
@@ -209,7 +257,7 @@ npm install
 # 2. Run in development mode
 npm run tauri:dev
 
-# 3. Run Rust test suite (40 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
+# 3. Run Rust test suite (87 tests: Vault, SSH, PPK, Cloudflare Access, tmux, DB, Backup, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 
@@ -220,7 +268,7 @@ cd src-tauri
 cargo build --release --features tauri/custom-protocol --bin nodepilot
 ```
 
-The compiled executable is at `src-tauri/target/release/nodepilot.exe`. For Windows installers (`.msi` / NSIS), run `npm run tauri:build`.
+The compiled executable is at `src-tauri/target/release/nodepilot.exe`. For installers (`.msi` / NSIS / `.dmg` / `.deb` / `.AppImage`), run `npm run tauri:build`.
 
 ### Windows in-app updates
 

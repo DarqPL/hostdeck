@@ -2,7 +2,7 @@
 
 [English](README.md) | **Tiếng Việt**
 
-Ứng dụng desktop quản lý VPS Linux trên Windows. Chạy cục bộ 100%, không cần cài agent lên server, không đồng bộ cloud.
+Ứng dụng desktop quản lý VPS Linux. Chạy cục bộ 100%, không cần cài agent lên server, không đồng bộ cloud.
 
 ![Hostdeck Overview](docs/screenshots/01-dashboard-dark.png)
 
@@ -15,38 +15,65 @@
 
 ## Tải về & Yêu cầu
 
-- **Hệ điều hành**: Windows 10 / 11 (64-bit, có sẵn Microsoft Edge WebView2).
-- **Cài đặt**: Tải bản chạy trực tiếp 1 file `hostdeck-portable-x64.exe` hoặc bộ cài Windows (`.exe` / `.msi`) tại mục [Releases](https://github.com/ttkienn/hostdeck/releases).
-- **VPS hỗ trợ**: Linux (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Alpine...) kết nối qua SSH (Password, Private Key, Ed25519 hoặc ProxyJump/Bastion).
-- **Ngôn ngữ & Giao diện**: Tiếng Việt / English, chế độ Tối / Sáng, nút che toàn bộ IP trên UI khi chụp màn hình.
+- **Hệ điều hành**: Windows 10 / 11 (64-bit), macOS (`.dmg`) và Linux (`.deb` / `.AppImage`).
+- **Cài đặt**: Tải bản chạy trực tiếp 1 file `hostdeck-portable-x64.exe` hoặc bộ cài cho hệ điều hành của bạn tại mục [Releases](https://github.com/ttkienn/hostdeck/releases).
+- **VPS hỗ trợ**: Mọi máy chủ Linux (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Alpine...) kết nối qua SSH (Password, Private Key OpenSSH / PuTTY `.ppk`, Ed25519, ProxyJump/Bastion hoặc Cloudflare Access SSH).
+- **Giao diện**: Tiếng Việt / English, chế độ Tối / Sáng, nút che IP khi chụp màn hình và chế độ **Safe Mode (Chỉ đọc)** khóa thao tác nguy hiểm.
+
+## Bảng tính năng
+
+| Tính năng | Trạng thái | Chi tiết |
+| --- | :---: | --- |
+| **Quản lý VPS & Nhập SSH** | ✅ | Password, OpenSSH & PuTTY `.ppk`, ProxyJump/Bastion, Cloudflare Access SSH (`cloudflared`), nhập `~/.ssh/config`, tự kết nối khi mở két, TOFU |
+| **Giám sát & Biểu đồ lịch sử** | ✅ | Hiển thị trực tiếp CPU/RAM/ổ đĩa ngay trên danh sách VPS, mạng RX/TX và lịch sử 15m / 1h / 6h / 24h |
+| **Quản lý tiến trình** | ✅ | Lọc tiến trình đang chạy và dừng bằng `SIGTERM` / `SIGKILL` |
+| **Terminal SSH đa tab** | ✅ | Tự chuyển/mở shell khi bấm chọn VPS, menu chuột phải tab, chia đôi màn hình, lệnh mẫu `{{var}}`, ghi log phiên |
+| **Chạy lệnh nhiều VPS** | ✅ | Gửi lệnh đồng loạt tới nhiều máy chủ cùng lúc (Broadcast / Batch) |
+| **SFTP 2 khung & Sửa tệp** | ✅ | Ô nhập đường dẫn Máy/VPS trực tiếp, kéo thả tải lên, `chmod`, giải nén/nén, Time Machine khôi phục |
+| **Sửa `.env`, Grep, Sync & Diff** | ✅ | Bảng sửa `.env` che giá trị, tìm chữ (`grep`), đồng bộ thư mục Máy → VPS, so sánh tệp 2 VPS |
+| **Quản lý `.env`** | ✅ | Quét dự án, xem khóa/giá trị, sửa Monaco che giá trị, kiểm tra xung đột, tạo/sao chép/đổi tên/xóa, so sánh, Time Machine, tìm khóa & nhắc khởi động lại |
+| **Database Studio** | ✅ | MySQL/MariaDB, PostgreSQL & Redis (host/Docker), tự quét DB, lưới dữ liệu, sửa ô, DDL/Index, SQL Console, xuất CSV/JSON/SQL |
+| **Docker & Compose** | ✅ | Containers, Images, Volumes, Networks, Compose stacks, xem log, `exec` và mở shell container |
+| **Podman** | ✅ | Containers, Images, Volumes, Networks, Compose & xem log Podman |
+| **Cloudflare Tunnel** | ✅ | `cloudflared` (Token / `config.yml` / Docker), Edge POP, Ingress Routes & xem log |
+| **Nginx, Caddy & SSL** | ✅ | Reverse proxy (`nginx -t` + rollback), SSL Certbot, sửa & kiểm tra `Caddyfile` kèm reload |
+| **Tailscale & WireGuard** | ✅ | Xem trạng thái node VPN, interface và kết nối |
+| **PM2, Systemd & Gộp Log** | ✅ | Quản lý PM2 & log, dịch vụ systemd, xem song song 2 nguồn log (`journalctl`/PM2/Docker/`cloudflared`) |
+| **Quản lý phiên Tmux** | ✅ | Phiên, cửa sổ & khung, gắn vào tab Terminal, xem trước khung trực tiếp có màu, phím nhanh & lịch sử nhập |
+| **Git Deploy, Uptime & Ghi chú** | ✅ | Git Deploy 1 chạm, theo dõi Uptime HTTP & hạn SSL, ghi chú vận hành mã hóa theo từng VPS |
+| **Sao lưu về máy tính (Local)** | ✅ | Tự tải bản sao lưu DB (MySQL/PostgreSQL/MongoDB) & thư mục về máy tính + khôi phục trực tiếp từ máy |
+| **Tường lửa UFW & Kết nối DDoS** | ✅ | Tự hoàn tác sau 60s chống khóa SSH, gom IP kết nối nhiều & chặn UFW 1 chạm |
+| **Fail2ban, User & SSHD** | ✅ | Chặn/gỡ IP Fail2ban, quản lý User Linux, sửa `authorized_keys`, lịch sử `last`, cứng hóa SSHD (`sshd -t`) |
+| **Cổng mở & SSH Port Forward** | ✅ | Quét cổng mở (`ss -tulpn`) & mở Local Port Forward 1 chạm cho DB |
+| **Cron, Gói cập nhật & Công thức** | ✅ | Sửa `crontab`, kiểm tra bản vá `apt`/`dnf`/`yum`/`apk`, phân tích ổ đĩa (`du`), swap/timezone, playbooks |
+| **MCP Server cục bộ** | ✅ | 17 tool cho Cursor / Antigravity / Claude (`db_query_readonly`), duyệt lệnh, Quy tắc tự duyệt & Command Guard |
+| **Bảo mật & An toàn vận hành** | ✅ | Safe Mode (Chỉ đọc), nút che IP, tự khóa két, xuất/nhập `.npvault`, System Tray, cập nhật Windows có chữ ký |
 
 ## Sơ đồ hoạt động
 
 ![Sơ đồ hoạt động Hostdeck](docs/architecture.png)
 
-## Có gì mới trong 1.4.0
+## Có gì mới trong 1.4.1
 
-![Tổng quan tính năng Hostdeck v1.4.0](docs/releases/v1.4.0-banner.png)
+![Tổng quan tính năng Hostdeck v1.4.1](docs/releases/v1.4.1-banner.png)
 
-- **Quản lý phiên Tmux**: quản lý phiên, cửa sổ, khung, gắn vào tab Terminal, xem trước khung trực tiếp có màu, phím nhanh và lịch sử nhập.
-- **Trình duyệt tệp thông minh hơn**: tính dung lượng thư mục nền với hiển thị dần và bộ nhớ đệm, sắp xếp theo tên hoặc dung lượng.
-- **Quản lý `.env`**: tìm tệp env của dự án, sửa với kiểm tra xung đột và bản sao Time Machine, tạo/sao chép/đổi tên/xóa, so sánh tệp, xem lịch sử/khôi phục, tìm khóa giữa các dự án và nhắc khởi động lại.
+- **Bổ sung tính năng từ bản gốc**: mang các tính năng còn thiếu từ Hostdeck v1.2.2 vào bản fork — Database Studio, sao lưu & khôi phục về máy tính, Deploy/Uptime/Ghi chú vận hành, Safe Mode, quản lý tiến trình, lịch sử & ghi log terminal, bộ công cụ SFTP mở rộng, thêm tool MCP và mã hóa dữ liệu lưu trữ.
+- **Giữ nguyên tính năng của bản fork**: quản lý phiên Tmux, tính dung lượng thư mục nền và sắp xếp, quản lý `.env`, Podman, chế độ truy cập Tệp và cập nhật Windows có chữ ký.
 
 Xem [CHANGELOG.md](CHANGELOG.md) để biết chi tiết.
 
-## Tính năng
+## Chi tiết các chức năng chính
 
-### Giám sát tài nguyên & SSH Terminal
-- Đọc trực tiếp qua SSH (không cần cài agent): CPU tổng & từng core, RAM/Cache/Swap, ổ đĩa, lưu lượng mạng RX/TX, top tiến trình, lưu lịch sử ngay trên máy (15m / 1h / 6h / 24h).
-- Terminal SSH nhiều tab, chia đôi ngang/dọc, tìm kiếm, lưu lệnh mẫu (Snippets) và gửi lệnh đồng loạt tới nhiều VPS (Broadcast / Batch Ops).
-- Nhập VPS nhanh từ file `~/.ssh/config` trên máy hoặc dán trực tiếp lệnh `ssh -i ~/.ssh/key root@host -p 2222`.
-- Tìm và chuyển nhanh server/chức năng bằng `Ctrl+K`. Có tùy chọn thu gọn xuống **System Tray** khi bấm X để giữ nguyên SSH Tunnel và MCP Server chạy nền.
+### Giám sát tài nguyên, Tiến trình & SSH Terminal
+- Đọc trực tiếp qua SSH (không cần cài agent): CPU, RAM, ổ đĩa, lưu lượng mạng, biểu đồ lịch sử (15m / 1h / 6h / 24h) và cửa sổ quản lý **Tiến trình** để tìm kiếm và dừng (`SIGTERM` / `SIGKILL`).
+- Terminal SSH nhiều tab **tự động chuyển (hoặc mở mới) shell** khi bạn bấm chọn VPS khác ở thanh bên trái, hỗ trợ chia đôi ngang/dọc, lệnh mẫu có tham số `{{var}}`, ghi log phiên về máy và chạy lệnh đồng loạt nhiều VPS.
+- Nhập VPS nhanh từ `~/.ssh/config` hoặc dán trực tiếp lệnh `ssh -i ~/.ssh/key root@host -p 2222`.
+- Tìm nhanh bằng `Ctrl+K`, nút **Safe Mode (Chỉ đọc)** chặn các thao tác nguy hiểm, và tùy chọn thu gọn xuống **System Tray** để giữ SSH Tunnel và MCP Server chạy nền.
 
-### SFTP 2 khung, Sửa tệp trực tiếp & Time Machine
-- Duyệt song song thư mục máy Windows và VPS, kéo thả file hoặc cả thư mục từ Explorer để tải lên, tải xuống, đổi quyền `chmod`, bật/tắt file ẩn.
-- Dung lượng thư mục được tính nền cho cả hai khung máy tính và VPS, giúp dễ dàng phát hiện thư mục chiếm nhiều ổ đĩa.
-- Bấm thẳng vào file cấu hình để sửa trực tiếp ngay trong app.
-- Tự động chụp snapshot bản cũ trước mỗi lần lưu để xem diff và khôi phục 1 bấm khi sửa lỗi.
+### SFTP 2 khung, Sửa `.env` & Time Machine
+- Duyệt song song thư mục Máy tính và VPS có **ô nhập đường dẫn trực tiếp** ở cả 2 khung, kéo thả tệp/thư mục từ Explorer để tải lên, tải xuống, đổi quyền `chmod`, bật/tắt tệp ẩn, giải nén (`.zip`/`.tar.gz`/`.tgz`/`.tar.xz`) và nén `.tar.gz`.
+- Dung lượng thư mục được tính nền cho cả hai khung máy tính và VPS, giúp dễ dàng phát hiện thư mục chiếm nhiều ổ đĩa, kèm sắp xếp theo tên hoặc dung lượng.
+- Trình sửa tệp tích hợp **Time Machine** tự lưu bản cũ trước khi ghi, **trình sửa bảng `.env` che giá trị** (`••••`), **so sánh tệp giữa 2 VPS**, tìm chữ trong tệp (`grep`) và **đồng bộ thư mục Máy → VPS**.
 
 ![SFTP File Manager](docs/screenshots/03-sftp-files.png)
 
@@ -58,21 +85,41 @@ Xem [CHANGELOG.md](CHANGELOG.md) để biết chi tiết.
 - So sánh các tệp env để thấy khóa trùng khớp, thiếu, thừa và giá trị trống; xem lịch sử bản chụp Time Machine với diff và khôi phục một bấm.
 - Tìm tên khóa trên tất cả dự án đã quét (chỉ vị trí—giá trị vẫn được ẩn), và nhắc khởi động lại dịch vụ sau khi lưu thay đổi.
 
+### Database Studio (MySQL / PostgreSQL / Redis)
+- **Tự quét DB trên VPS** (dò container Docker và dịch vụ trên cổng `3306 / 5432 / 6379`) và lưu cấu hình kết nối mã hóa riêng cho từng máy chủ.
+- Lưới dữ liệu hỗ trợ phân trang, sắp xếp ASC/DESC, lọc cột, nháy đúp sửa trực tiếp ô, thêm/xóa dòng, xem chi tiết dòng JSON, xem **Cấu trúc / Chỉ mục / DDL**, **SQL Console** (`Ctrl+Enter` + lịch sử câu lệnh), trình quản lý **Redis key & CLI**, và xuất **CSV / JSON / SQL `INSERT` / Dump `.sql`**.
+
+![Database Studio](docs/screenshots/11-database-studio.png)
+
 ### Docker & Docker Compose
 - Quản lý Containers (Start, Stop, Restart, Remove, CPU/RAM), Images (Pull, Remove, Prune), Volumes, Networks và Compose Stacks.
 - Xem log trực tiếp, lọc log, chạy lệnh `exec` hoặc mở shell tương tác ngay trong tab Terminal.
 
 ![Docker Manager](docs/screenshots/04-docker.png)
 
-### Cloudflare Tunnel & Nginx
-- **Cloudflare Tunnel**: Tự nhận diện `cloudflared` (chế độ Token trên Zero Trust Dashboard, file `config.yml` cục bộ hoặc container Docker), hiển thị trạng thái kết nối Edge POP, danh sách Ingress Routes, sửa route, đổi token và đọc log service.
-- **Nginx & SSL**: Tạo/bật/tắt site reverse proxy (kiểm tra `nginx -t` trước khi reload, tự hoàn tác nếu sai cú pháp) và cấp/gia hạn chứng chỉ Let's Encrypt qua Certbot.
+### Cloudflare Tunnel, Nginx, Caddy & VPN
+- **Cloudflare Tunnel**: Tự nhận diện `cloudflared` (chế độ Token, `config.yml` hoặc Docker), hiển thị Edge POP, Ingress Routes, đổi token và đọc log.
+- **Nginx & SSL**: Tạo/bật/tắt site reverse proxy (kiểm tra `nginx -t` trước khi reload, tự hoàn tác nếu lỗi) và cấp/gia hạn SSL Let's Encrypt qua Certbot.
+- **Caddy & VPN**: Sửa và kiểm tra `Caddyfile` kèm reload, theo dõi trạng thái Tailscale và WireGuard.
 
 ![Cloudflare Tunnel](docs/screenshots/05-cloudflare-tunnel.png)
 
-### PM2 & Systemd Services
-- **PM2**: Liệt kê tiến trình Node.js/Next.js (trạng thái, cluster/fork, CPU, RAM, uptime, số lần restart), hỗ trợ `reload`, `restart`, `stop`, `start`, xem log và `flush`.
-- **Systemd & Logs**: Quản lý unit systemd, xem file cấu hình (`systemctl cat`), đọc và lọc `journalctl` theo mức độ và từ khóa.
+### Deploy, Uptime & Ghi chú VPS mã hóa
+- **Git Deploy**: Lưu đường dẫn repo, nhánh và lệnh build/reload; kiểm tra `git status` và bấm Deploy 1 chạm.
+- **Uptime HTTP**: Theo dõi mã phản hồi, độ trễ (ms) và số ngày còn hạn SSL.
+- **Ghi chú VPS**: Lưu hướng dẫn vận hành (Runbook) riêng cho từng máy chủ, mã hóa cục bộ trong két.
+
+![Deploy và Uptime](docs/screenshots/12-deploy-uptime.png)
+
+### Sao lưu trực tiếp về máy tính (Local)
+- Tạo tác vụ sao lưu thư mục (`tar.gz`) hoặc Database (MySQL, PostgreSQL, MongoDB — cả trong Docker) và **tự động tải thẳng bản sao lưu về thư mục trên máy tính** theo từng VPS (tự dọn bản cũ theo giới hạn giữ lại).
+- Duyệt các bản sao lưu đã tải về trong tab **Trên máy**, mở trực tiếp bằng Explorer hoặc **khôi phục ngược từ tệp trên máy lên VPS**.
+
+![Sao lưu về máy tính](docs/screenshots/13-local-backup.png)
+
+### PM2, Systemd & Gộp Log
+- **PM2**: Liệt kê tiến trình Node.js/Next.js (trạng thái, cluster/fork, CPU, RAM, uptime, restart), hỗ trợ `reload`, `restart`, `stop`, `start`, xem log và `flush`.
+- **Systemd & Gộp Log**: Quản lý unit systemd, xem file cấu hình (`systemctl cat`), lọc `journalctl`, và xem song song 2 luồng log (`journalctl`, PM2, Docker, `cloudflared`).
 
 ![PM2 Manager](docs/screenshots/07-pm2.png)
 
@@ -86,20 +133,19 @@ Xem [CHANGELOG.md](CHANGELOG.md) để biết chi tiết.
 
 ### Cổng mở & SSH Local Port Forwarding
 - Quét cổng TCP/UDP (`ss -tulpn`), phân biệt cổng mở ra `0.0.0.0` (Public) và `127.0.0.1` (Localhost), đối chiếu trực tiếp với UFW.
-- Mở SSH Local Port Forward 1 bấm cho **MySQL** (`127.0.0.1:3307 -> 3306`), **PostgreSQL** (`5433 -> 5432`), **Redis** (`6380 -> 6379`), **MongoDB** (`27018 -> 27017`) hoặc cổng tùy chọn để kết nối bằng DBeaver / TablePlus mà không cần mở cổng DB ra ngoài.
+- Mở SSH Local Port Forward 1 chạm cho **MySQL**, **PostgreSQL**, **Redis**, **MongoDB** hoặc cổng tùy chọn mà không cần mở cổng DB ra ngoài.
 
 ![SSH Local Port Forwarding](docs/screenshots/08-ssh-tunnel.png)
 
-### Tường lửa UFW & Fail2ban
-- Quản lý luật UFW (Allow / Deny / Limit), tự động hoàn tác sau **60 giây** nếu không bấm xác nhận (tránh khóa nhầm cổng SSH).
-- Xem trạng thái jail Fail2ban, chặn hoặc gỡ IP trực tiếp, kèm chấm điểm cấu hình bảo mật SSH/UFW.
+### Tường lửa, Kết nối DDoS, User & SSHD
+- Quản lý luật UFW (Allow / Deny / Limit), tự động hoàn tác sau **60 giây** nếu không bấm xác nhận để tránh khóa nhầm SSH.
+- **Kết nối (DDoS)**: Gom nhóm IP đang mở nhiều kết nối nhất (`ss -ntu`) kèm nút chặn UFW 1 chạm.
+- **Fail2ban, User & SSHD**: Chặn/gỡ IP Fail2ban, xem user Linux, sửa `~/.ssh/authorized_keys`, xem lịch sử đăng nhập `last` và cấu hình SSHD có kiểm tra `sshd -t`.
 
 ![UFW Firewall and Fail2ban](docs/screenshots/06-firewall.png)
 
-### Cron, Gói cập nhật, Sao lưu & Playbooks
-- Tạo/sửa/chạy thử `crontab`, kiểm tra bản vá `apt`/`dnf`/`yum`/`apk`, phân tích dung lượng thư mục (`du`), đổi hostname/timezone, tạo swapfile.
-- Tạo job sao lưu thư mục (`tar.gz`) hoặc DB (PostgreSQL, MySQL, MongoDB, hỗ trợ DB trong Docker), đẩy qua `rclone` và khôi phục trực tiếp.
-- Chạy nhanh các công thức hay dùng (dọn rác journal/apt/docker, tạo Swap 2 GB, quét top 15 thư mục nặng, cài Docker, `cloudflared`, PM2).
+### Cron, Gói cập nhật & Playbooks
+- Tạo/sửa/chạy thử `crontab`, kiểm tra bản vá `apt`/`dnf`/`yum`/`apk`, phân tích dung lượng thư mục (`du`), đổi hostname/timezone, tạo swapfile và chạy các công thức cài đặt nhanh.
 
 ![Playbooks](docs/screenshots/10-playbooks.png)
 
@@ -154,15 +200,15 @@ claude mcp add --transport http hostdeck http://127.0.0.1:39281/mcp --header "Au
 
 | Chế độ | Số tool | Hành vi |
 | --- | --- | --- |
-| `Chỉ đọc` (Read-only) | 13 | Chỉ cho đọc thông số VPS, log, Docker, PM2, Cloudflare Tunnel, cổng mở, danh sách/nội dung file. |
-| `Hỏi xác nhận` (Ask) | 16 | Mở thêm `exec_command`, `sftp_write_file`, `pm2_action`. Mỗi lần AI gọi, app bật hộp thoại để duyệt hoặc từ chối. |
-| `Chạy lệnh` (Full) | 16 | Tự thực thi không bật hộp thoại duyệt. |
+| `Chỉ đọc` (Read-only) | 14 | Chỉ cho đọc thông số VPS, log, Docker, PM2, Cloudflare Tunnel, cổng mở, danh sách/nội dung file và truy vấn DB chỉ đọc (`db_query_readonly`). |
+| `Hỏi xác nhận` (Ask) | 17 | Mở thêm `exec_command`, `sftp_write_file`, `pm2_action`. Mỗi lần AI gọi sẽ bật hộp thoại duyệt, hỗ trợ **Quy tắc tự duyệt** theo mẫu wildcard (vd: `pm2 reload *`). |
+| `Chạy lệnh` (Full) | 17 | Tự thực thi không bật hộp thoại duyệt. |
 
 - **Command Guard** (luôn bật ở mọi chế độ): chặn cứng các lệnh phá hủy (`rm -rf /`, `rm -fr /*`, `mkfs`, `dd` ghi trực tiếp `/dev/*`, `shutdown`/`reboot`/`poweroff`, fork bomb).
 - **Time Machine Rollback**: mọi file AI sửa qua `sftp_write_file` đều tự chụp bản cũ trước khi ghi; có nút `Rollback` trực tiếp trong lịch sử gọi MCP.
 
 <details>
-<summary>Danh sách 16 MCP Tools</summary>
+<summary>Danh sách 17 MCP Tools</summary>
 
 | Tool | Loại | Chức năng |
 | --- | --- | --- |
@@ -179,6 +225,7 @@ claude mcp add --transport http hostdeck http://127.0.0.1:39281/mcp --header "Au
 | `list_ports` | Read | Liệt kê cổng TCP/UDP đang mở (`ss -tulpn`) |
 | `sftp_list_dir` | Read | Liệt kê thư mục và tệp trên VPS |
 | `sftp_read_file` | Read | Đọc nội dung tệp văn bản / cấu hình |
+| `db_query_readonly` | Read | Chạy truy vấn chỉ đọc SQL (`SELECT`/`SHOW`/`EXPLAIN`) hoặc lệnh đọc Redis |
 | `pm2_action` | Write | `reload` / `restart` / `stop` / `start` / `flush` PM2 |
 | `sftp_write_file` | Write | Ghi tệp lên VPS (tự chụp Time Machine trước khi ghi) |
 | `exec_command` | Write | Chạy lệnh shell qua SSH (qua lớp Command Guard) |
@@ -190,7 +237,7 @@ claude mcp add --transport http hostdeck http://127.0.0.1:39281/mcp --header "Au
 ## Lưu trữ & Bảo mật
 
 - **Vị trí lưu dữ liệu**: `%APPDATA%\com.nodepilot.app\nodepilot.db`
-- **Mã hóa cục bộ**: Mật khẩu SSH, private key, token MCP và webhook cảnh báo được mã hóa bằng mật khẩu chủ trên máy, tự xóa khỏi bộ nhớ khi khóa két.
+- **Mã hóa cục bộ**: Mật khẩu SSH, private key, mật khẩu DB, ghi chú VPS, token MCP và webhook cảnh báo được mã hóa bằng mật khẩu chủ trên máy, tự xóa khỏi bộ nhớ khi khóa két.
 - **Cảnh báo đổi Host Key**: Kiểm tra fingerprint SSH theo cơ chế TOFU, cảnh báo ngay nếu khóa máy chủ thay đổi bất thường.
 - **Tự động khóa**: Khóa két và đóng phiên SSH sau thời gian không thao tác (mặc định 15 phút, tùy chỉnh hoặc tắt trong Cài đặt).
 - **Sao lưu & Chuyển máy**: Xuất/nhập toàn bộ dữ liệu két qua file `.npvault` có mật khẩu riêng trong **Cài đặt**.
@@ -209,7 +256,7 @@ npm install
 # 2. Chạy chế độ dev
 npm run tauri:dev
 
-# 3. Chạy kiểm thử Rust (40 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
+# 3. Chạy kiểm thử Rust (87 tests: Vault, SSH, PPK, Cloudflare Access, tmux, DB, Backup, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 
@@ -220,7 +267,7 @@ cd src-tauri
 cargo build --release --features tauri/custom-protocol --bin nodepilot
 ```
 
-File thực thi xuất ra tại `src-tauri/target/release/nodepilot.exe`. Để đóng gói bộ cài Windows (`.msi` / NSIS), chạy `npm run tauri:build`.
+File thực thi xuất ra tại `src-tauri/target/release/nodepilot.exe`. Để đóng gói bộ cài (`.msi` / NSIS / `.dmg` / `.deb` / `.AppImage`), chạy `npm run tauri:build`.
 
 ---
 

@@ -1,4 +1,4 @@
-use rand::RngCore;
+﻿use rand::RngCore;
 use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{decode_secret_key, HashAlg, PrivateKey};
@@ -21,8 +21,12 @@ use crate::modules::{
     alerts::{
         self, AlertChannel, AlertEvent, AlertRule, UpsertAlertChannelInput, UpsertAlertRuleInput,
     },
-    backup::{self, BackupJob, BackupRunRecord, UpsertBackupJobInput},
+    backup::{self, BackupJob, BackupRunRecord, LocalBackupFile, UpsertBackupJobInput},
     cloudflare::{self, CloudflareOverview},
+    database::{
+        self, DbBrowseResult, DbConnSpec, DbConnectionProfile, DbQueryResult, DbRowFieldInput,
+        DbTableInfo, DbTableStructure, DiscoveredDbService, UpsertDbConnectionInput,
+    },
     diagnostics::{self, BenchmarkReport, DiagnosticOutput},
     podman,
     docker::{self, DeployComposeInput, DockerOverview},
@@ -34,8 +38,15 @@ use crate::modules::{
     mcp_client::{self, McpServerRecord, McpTestResult, UpsertMcpServerInput},
     mcp_server::{McpLocalSelfTestResult, McpLocalServerStatus},
     network::{self, ListeningPort},
+    ops::{
+        self, ActiveConnectionGroup, AppUpdateInfo, CaddyOverview, DeployProjectRecord,
+        DeployRunResult, GitRepoStatus, McpAutoApproveRule, RemoteGrepMatch, UptimeCheckResult,
+        UptimeMonitorRecord, UpsertDeployProjectInput, UpsertUptimeMonitorInput,
+        UsersAndSshOverview, VpnOverview,
+    },
     pm2::{self, Pm2Overview},
     proxy::{self, CreateProxySiteInput, ProxyOverview},
+    safe_mode::{is_inspection_command, SAFE_MODE_MESSAGE},
     security::{
         self, AddUfwRuleInput, Fail2BanStatus, FirewallActionResult, SecurityAuditReport, UfwStatus,
     },
@@ -84,6 +95,14 @@ pub async fn install_update(
     updates.install(&state, confirmed).await
 }
 
+// --- Production Safe Mode ---
+
+/// Turns Production Safe Mode on or off for the whole backend, MCP included.
+#[tauri::command]
+pub fn safe_mode_set(state: State<'_, AppState>, enabled: bool) {
+    state.safe_mode.set(enabled);
+}
+
 // --- Vault Commands ---
 
 #[tauri::command]
@@ -120,9 +139,9 @@ pub async fn vault_setup(
     state: State<'_, AppState>,
     master_password: String,
 ) -> AppResult<VaultStatus> {
-    if master_password.len() < 6 {
+    if master_password.len() < 8 {
         return Err(AppError::InvalidInput(
-            "Master password must be at least 6 characters.".into(),
+            "Master password must be at least 8 characters.".into(),
         ));
     }
     if state.db.get_vault_meta()?.is_some() {
@@ -132,8 +151,11 @@ pub async fn vault_setup(
     let key = derive_master_key(&master_password, &salt)?;
     let (v_ct, v_nonce) = create_verifier(&key)?;
     state.db.init_vault_meta(&salt, &v_ct, &v_nonce)?;
-    hydrate_and_autostart_mcp(&state, &key).await;
     state.vault.set_key(key)?;
+    state.ssh_pool.resume();
+    if let Ok(key) = state.vault.get_key() {
+        hydrate_and_autostart_mcp(&state, &key).await;
+    }
     state
         .db
         .log_audit(None, "vault.setup", "local", "ok", "Encrypted local vault created");
@@ -156,7 +178,13 @@ pub async fn vault_unlock(
     verify_key(&key, &v_ct, &v_nonce)?;
     let mut task = state.auto_connect_task.lock().await;
     let newly_unlocked = !state.vault.is_unlocked();
+    if let Err(e) = state.db.encrypt_legacy_config_backups(&key) {
+        state
+            .db
+            .log_audit(None, "vault.migrate_backups", "local", "error", &e.to_string());
+    }
     state.vault.set_key(key)?;
+    state.ssh_pool.resume();
     if let Ok(k) = state.vault.get_key() {
         hydrate_and_autostart_mcp(&state, &k).await;
         if let Some(settings) = state.db.get_app_settings().ok()
@@ -190,10 +218,11 @@ pub async fn vault_lock(state: State<'_, AppState>) -> AppResult<VaultStatus> {
         handle.abort();
         let _ = handle.await;
     }
+    state.vault.lock();
+    state.ssh_pool.pause();
     state.tunnels.stop_all();
     state.terminals.close_all().await;
     state.ssh_pool.disconnect_all().await;
-    state.vault.lock();
     state
         .db
         .log_audit(None, "vault.lock", "local", "ok", "Vault locked and sessions closed");
@@ -474,6 +503,9 @@ pub async fn exec_quick_command(
     command: String,
 ) -> AppResult<ExecCommandOutput> {
     let _ = state.vault.get_key()?;
+    if state.safe_mode.is_on() && !is_inspection_command(&command) {
+        return Err(AppError::InvalidInput(SAFE_MODE_MESSAGE.into()));
+    }
     let out = state.ssh_pool.exec_command(&server_id, &command, 30).await?;
     state.db.log_audit(
         Some(&server_id),
@@ -609,10 +641,11 @@ pub async fn env_save_file(
     content: String,
     expected_hash: String,
 ) -> AppResult<EnvFileContent> {
-    let _ = state.vault.get_key()?;
+    let key = state.vault.get_key()?;
     let (saved, backup_id) = env_manager::save_env_file(
         &state.ssh_pool,
         &state.db,
+        &key,
         &server_id,
         &path,
         &content,
@@ -640,10 +673,16 @@ pub async fn env_create_file(
     path: String,
     content: String,
 ) -> AppResult<EnvFileContent> {
-    let _ = state.vault.get_key()?;
-    let saved =
-        env_manager::create_env_file(&state.ssh_pool, &state.db, &server_id, &path, &content)
-            .await?;
+    let key = state.vault.get_key()?;
+    let saved = env_manager::create_env_file(
+        &state.ssh_pool,
+        &state.db,
+        &key,
+        &server_id,
+        &path,
+        &content,
+    )
+    .await?;
     state.db.log_audit(
         Some(&server_id),
         "env.create",
@@ -686,9 +725,10 @@ pub async fn env_delete_file(
     server_id: String,
     path: String,
 ) -> AppResult<()> {
-    let _ = state.vault.get_key()?;
-    let backup_id = env_manager::delete_env_file(&state.ssh_pool, &state.db, &server_id, &path)
-        .await?;
+    let key = state.vault.get_key()?;
+    let backup_id =
+        env_manager::delete_env_file(&state.ssh_pool, &state.db, &key, &server_id, &path)
+            .await?;
     state.db.log_audit(
         Some(&server_id),
         "env.delete",
@@ -741,10 +781,11 @@ pub async fn sftp_write_file(
     content: String,
     backup_note: Option<String>,
 ) -> AppResult<WriteFileResult> {
-    let _ = state.vault.get_key()?;
+    let key = state.vault.get_key()?;
     let res = sftp::write_text_file_with_backup(
         &state.ssh_pool,
         &state.db,
+        &key,
         &server_id,
         &path,
         &content,
@@ -804,17 +845,16 @@ pub async fn sftp_delete(
     state: State<'_, AppState>,
     server_id: String,
     path: String,
-    is_dir: bool,
 ) -> AppResult<()> {
     let _ = state.vault.get_key()?;
     state.db.require_file_management()?;
-    sftp::delete_entry(&state.ssh_pool, &server_id, &path, is_dir).await?;
+    sftp::delete_entry(&state.ssh_pool, &server_id, &path).await?;
     state.db.log_audit(
         Some(&server_id),
         "sftp.delete",
         &path,
         "ok",
-        if is_dir { "Deleted directory" } else { "Deleted file" },
+        "Deleted",
     );
     Ok(())
 }
@@ -887,19 +927,20 @@ pub async fn list_config_backups(
     server_id: String,
     remote_path: Option<String>,
 ) -> AppResult<Vec<ConfigBackupRecord>> {
-    let _ = state.vault.get_key()?;
+    let key = state.vault.get_key()?;
     state
         .db
-        .list_config_backups(&server_id, remote_path.as_deref())
+        .list_config_backups(&key, &server_id, remote_path.as_deref())
 }
 
 #[tauri::command]
 pub async fn restore_config_backup(state: State<'_, AppState>, backup_id: String) -> AppResult<()> {
-    let _ = state.vault.get_key()?;
-    let backup = state.db.get_config_backup(&backup_id)?;
+    let key = state.vault.get_key()?;
+    let backup = state.db.get_config_backup(&key, &backup_id)?;
     sftp::write_text_file_with_backup(
         &state.ssh_pool,
         &state.db,
+        &key,
         &backup.server_id,
         &backup.remote_path,
         &backup.content,
@@ -985,6 +1026,8 @@ pub async fn start_demo_vps(state: State<'_, AppState>) -> AppResult<DemoVpsStat
                     passphrase: None,
                     ssh_key_id: None,
                     jump_server_id: None,
+                    cloudflare_tunnel: false,
+                    cloudflared_path: None,
                     notes: "Built-in local SSH/SFTP simulator for safe NodePilot testing."
                         .into(),
                 },
@@ -1050,6 +1093,7 @@ pub async fn systemd_control_service(
     );
     Ok(msg)
 }
+
 
 #[tauri::command]
 pub async fn systemd_get_unit_file(
@@ -1223,6 +1267,7 @@ pub async fn security_fail2ban_action(
     Ok(msg)
 }
 
+
 #[tauri::command]
 pub async fn security_run_audit(
     state: State<'_, AppState>,
@@ -1349,6 +1394,7 @@ pub async fn maint_set_hostname(
     Ok(msg)
 }
 
+
 #[tauri::command]
 pub async fn maint_set_timezone(
     state: State<'_, AppState>,
@@ -1362,6 +1408,7 @@ pub async fn maint_set_timezone(
         .log_audit(Some(&server_id), "sys.timezone", &timezone, "ok", &msg);
     Ok(msg)
 }
+
 
 #[tauri::command]
 pub async fn maint_create_swap(
@@ -1380,6 +1427,7 @@ pub async fn maint_create_swap(
     );
     Ok(msg)
 }
+
 
 // ============================================================================
 // Phase 3: Docker & Compose, Nginx Proxy & SSL, Backups, Multi-VPS Batch Exec
@@ -1425,6 +1473,7 @@ pub async fn docker_container_action(
     Ok(msg)
 }
 
+
 #[tauri::command]
 pub async fn docker_container_logs(
     state: State<'_, AppState>,
@@ -1467,6 +1516,7 @@ pub async fn docker_remove_image(
         .log_audit(Some(&server_id), "docker.rmi", &image_id, "ok", &msg);
     Ok(msg)
 }
+
 
 #[tauri::command]
 pub async fn docker_prune_system(
@@ -1668,8 +1718,9 @@ pub async fn proxy_save_site(
     server_id: String,
     input: CreateProxySiteInput,
 ) -> AppResult<ExecCommandOutput> {
-    let _ = state.vault.get_key()?;
-    let out = proxy::create_or_update_site(&state.ssh_pool, &state.db, &server_id, &input).await?;
+    let key = state.vault.get_key()?;
+    let out =
+        proxy::create_or_update_site(&state.ssh_pool, &state.db, &key, &server_id, &input).await?;
     state.db.log_audit(
         Some(&server_id),
         "nginx.save_site",
@@ -1699,6 +1750,7 @@ pub async fn proxy_toggle_site(
     Ok(msg)
 }
 
+
 #[tauri::command]
 pub async fn proxy_delete_site(
     state: State<'_, AppState>,
@@ -1712,6 +1764,7 @@ pub async fn proxy_delete_site(
         .log_audit(Some(&server_id), "nginx.delete", &site_name, "ok", &msg);
     Ok(msg)
 }
+
 
 #[tauri::command]
 pub async fn proxy_test_reload(
@@ -1837,6 +1890,7 @@ pub async fn cf_tunnel_control(
     Ok(msg)
 }
 
+
 #[tauri::command]
 pub async fn cf_tunnel_save_config(
     state: State<'_, AppState>,
@@ -1844,10 +1898,11 @@ pub async fn cf_tunnel_save_config(
     config_path: String,
     content: String,
 ) -> AppResult<ExecCommandOutput> {
-    let _ = state.vault.get_key()?;
+    let key = state.vault.get_key()?;
     let out = cloudflare::save_config_yaml(
         &state.ssh_pool,
         &state.db,
+        &key,
         &server_id,
         &config_path,
         &content,
@@ -1949,6 +2004,7 @@ pub async fn backup_restore_run(state: State<'_, AppState>, run_id: String) -> A
     );
     Ok(msg)
 }
+
 
 #[tauri::command]
 pub async fn fleet_batch_exec(
@@ -2411,6 +2467,7 @@ pub async fn pm2_control_process(
     Ok(msg)
 }
 
+
 #[tauri::command]
 pub async fn pm2_get_logs(
     state: State<'_, AppState>,
@@ -2751,44 +2808,14 @@ pub async fn ssh_config_import(
         .unwrap_or("Imported")
         .to_string();
 
+    // Prepare all entries first so unsupported transports or unreadable keys cannot
+    // silently become direct/password connections.
+    let inputs = entries.into_iter().map(|entry| ssh_import::prepare_import(entry, &grp))
+        .collect::<AppResult<Vec<_>>>()?;
     let mut count: u32 = 0;
-    for entry in entries {
-        let mut private_key: Option<String> = None;
-        if let Some(ref id_path) = entry.identity_file {
-            let expanded = ssh_import::expand_tilde(id_path);
-            if let Ok(content) = std::fs::read_to_string(&expanded) {
-                if content.contains("PRIVATE KEY") {
-                    private_key = Some(content);
-                }
-            }
-        }
-        let auth_type = if private_key.is_some() {
-            "private_key".to_string()
-        } else {
-            "password".to_string()
-        };
-        let input = UpsertServerInput {
-            id: None,
-            name: entry.name,
-            group_name: grp.clone(),
-            tags: vec!["ssh-config".into()],
-            host: entry.host,
-            port: entry.port,
-            username: entry.username,
-            auth_type,
-            password: None,
-            private_key,
-            passphrase: None,
-            ssh_key_id: None,
-            jump_server_id: None,
-            notes: entry
-                .identity_file
-                .map(|p| format!("Imported from ~/.ssh/config ({p})"))
-                .unwrap_or_else(|| "Imported from ~/.ssh/config".into()),
-        };
-        if state.db.upsert_server(&input, &key).is_ok() {
-            count += 1;
-        }
+    for input in inputs {
+        state.db.upsert_server(&input, &key)?;
+        count += 1;
     }
 
     state.db.log_audit(
@@ -2820,6 +2847,7 @@ pub async fn agent_install(state: State<'_, AppState>, server_id: String) -> App
     Ok(msg)
 }
 
+
 #[tauri::command]
 pub async fn agent_uninstall(state: State<'_, AppState>, server_id: String) -> AppResult<String> {
     let _ = state.vault.get_key()?;
@@ -2829,6 +2857,7 @@ pub async fn agent_uninstall(state: State<'_, AppState>, server_id: String) -> A
         .log_audit(Some(&server_id), "agent.uninstall", "nodepilot-agent", "ok", &msg);
     Ok(msg)
 }
+
 
 // --- Phase 5: App Settings, Storage Maintenance, Vault Re-key & Portable Export/Import ---
 
@@ -3212,8 +3241,9 @@ pub async fn local_open_path(state: State<'_, AppState>, path: String) -> AppRes
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &path])
+        // Not `cmd /C start`: it would run what follows a `&` in the file name.
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &path])
             .spawn()
             .map_err(|e| AppError::Io(format!("Cannot open file: {e}")))?;
     }
@@ -3265,4 +3295,708 @@ pub async fn open_external_url(url: String) -> AppResult<()> {
             .map_err(|e| AppError::Io(format!("Cannot open URL: {e}")))?;
     }
     Ok(())
+}
+
+// ─── v1.2 Database Viewer ───────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn db_list_databases(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+) -> AppResult<Vec<String>> {
+    let _ = state.vault.get_key()?;
+    database::list_databases(&state.ssh_pool, &server_id, &spec).await
+}
+
+#[tauri::command]
+pub async fn db_list_tables(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+) -> AppResult<Vec<DbTableInfo>> {
+    let _ = state.vault.get_key()?;
+    database::list_tables(&state.ssh_pool, &server_id, &spec).await
+}
+
+#[tauri::command]
+pub async fn db_preview_table(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: String,
+    limit: Option<u32>,
+) -> AppResult<DbQueryResult> {
+    let _ = state.vault.get_key()?;
+    database::preview_table(&state.ssh_pool, &server_id, &spec, &table, limit.unwrap_or(50)).await
+}
+
+#[tauri::command]
+pub async fn db_run_query(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    query: String,
+    readonly_only: bool,
+) -> AppResult<DbQueryResult> {
+    let _ = state.vault.get_key()?;
+    let readonly_only = readonly_only || state.safe_mode.is_on();
+    let res = database::run_query(&state.ssh_pool, &server_id, &spec, &query, readonly_only).await?;
+    let _ = state.db.log_audit(
+        Some(&server_id),
+        "db.query",
+        &format!("{}/{}", spec.engine, spec.database),
+        "ok",
+        &query.chars().take(120).collect::<String>(),
+    );
+    Ok(res)
+}
+
+// ─── v1.2 Git Deploy ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn deploy_list_projects(
+    state: State<'_, AppState>,
+    server_id: Option<String>,
+) -> AppResult<Vec<DeployProjectRecord>> {
+    let _ = state.vault.get_key()?;
+    state.db.list_deploy_projects(server_id.as_deref())
+}
+
+#[tauri::command]
+pub async fn deploy_upsert_project(
+    state: State<'_, AppState>,
+    input: UpsertDeployProjectInput,
+) -> AppResult<DeployProjectRecord> {
+    let _ = state.vault.get_key()?;
+    state.db.upsert_deploy_project(&input)
+}
+
+#[tauri::command]
+pub async fn deploy_delete_project(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let _ = state.vault.get_key()?;
+    state.db.delete_deploy_project(&id)
+}
+
+#[tauri::command]
+pub async fn deploy_inspect_repo(
+    state: State<'_, AppState>,
+    server_id: String,
+    repo_dir: String,
+) -> AppResult<GitRepoStatus> {
+    let _ = state.vault.get_key()?;
+    ops::git_inspect_repo(&state.ssh_pool, &server_id, &repo_dir).await
+}
+
+#[tauri::command]
+pub async fn deploy_run_project(
+    state: State<'_, AppState>,
+    project_id: String,
+    server_id: String,
+    repo_dir: String,
+    branch: String,
+    build_cmd: String,
+) -> AppResult<DeployRunResult> {
+    let _ = state.vault.get_key()?;
+    let res = ops::git_run_deploy(&state.ssh_pool, &server_id, &repo_dir, &branch, &build_cmd).await?;
+    let _ = state.db.record_deploy_result(&project_id, &res.commit_hash, res.ok);
+    let _ = state.db.log_audit(
+        Some(&server_id),
+        "deploy.run",
+        &repo_dir,
+        if res.ok { "ok" } else { "error" },
+        &format!("branch={branch} commit={} exit={}", res.commit_hash, res.exit_code),
+    );
+    Ok(res)
+}
+
+// ─── v1.2 Uptime & Healthcheck ──────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn uptime_list_monitors(state: State<'_, AppState>) -> AppResult<Vec<UptimeMonitorRecord>> {
+    let _ = state.vault.get_key()?;
+    state.db.list_uptime_monitors()
+}
+
+#[tauri::command]
+pub async fn uptime_upsert_monitor(
+    state: State<'_, AppState>,
+    input: UpsertUptimeMonitorInput,
+) -> AppResult<UptimeMonitorRecord> {
+    let _ = state.vault.get_key()?;
+    state.db.upsert_uptime_monitor(&input)
+}
+
+#[tauri::command]
+pub async fn uptime_delete_monitor(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let _ = state.vault.get_key()?;
+    state.db.delete_uptime_monitor(&id)
+}
+
+#[tauri::command]
+pub async fn uptime_check_now(
+    state: State<'_, AppState>,
+    id: String,
+    url: String,
+    expected_status: i64,
+) -> AppResult<UptimeCheckResult> {
+    let _ = state.vault.get_key()?;
+    let res = ops::check_uptime_url(&url, expected_status).await;
+    let _ = state.db.update_uptime_result(&id, &res);
+    Ok(res)
+}
+
+// ─── v1.2 Encrypted VPS Runbook Notes ───────────────────────────────────────
+
+#[tauri::command]
+pub async fn server_note_get(state: State<'_, AppState>, server_id: String) -> AppResult<String> {
+    let key = state.vault.get_key()?;
+    state.db.get_server_note(&server_id, &key)
+}
+
+#[tauri::command]
+pub async fn server_note_save(
+    state: State<'_, AppState>,
+    server_id: String,
+    content: String,
+) -> AppResult<()> {
+    let key = state.vault.get_key()?;
+    state.db.save_server_note(&server_id, &content, &key)
+}
+
+// ─── v1.2 MCP Auto-Approve Rules ────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn mcp_list_auto_approve_rules(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<McpAutoApproveRule>> {
+    let _ = state.vault.get_key()?;
+    state.db.list_mcp_auto_approve_rules()
+}
+
+#[tauri::command]
+pub async fn mcp_add_auto_approve_rule(
+    state: State<'_, AppState>,
+    tool_name: String,
+    pattern: String,
+) -> AppResult<McpAutoApproveRule> {
+    let _ = state.vault.get_key()?;
+    state.db.add_mcp_auto_approve_rule(&tool_name, &pattern)
+}
+
+#[tauri::command]
+pub async fn mcp_delete_auto_approve_rule(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let _ = state.vault.get_key()?;
+    state.db.delete_mcp_auto_approve_rule(&id)
+}
+
+// ─── v1.2 Security: Active Connections, Users & SSHD Hardening ──────────────
+
+#[tauri::command]
+pub async fn security_list_connections(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> AppResult<Vec<ActiveConnectionGroup>> {
+    let _ = state.vault.get_key()?;
+    ops::list_active_connections(&state.ssh_pool, &server_id).await
+}
+
+#[tauri::command]
+pub async fn security_users_overview(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> AppResult<UsersAndSshOverview> {
+    let _ = state.vault.get_key()?;
+    ops::get_users_and_ssh_overview(&state.ssh_pool, &server_id).await
+}
+
+#[tauri::command]
+pub async fn security_get_authorized_keys(
+    state: State<'_, AppState>,
+    server_id: String,
+    username: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    ops::get_user_authorized_keys(&state.ssh_pool, &server_id, &username).await
+}
+
+#[tauri::command]
+pub async fn security_save_authorized_keys(
+    state: State<'_, AppState>,
+    server_id: String,
+    username: String,
+    content: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = ops::save_user_authorized_keys(&state.ssh_pool, &server_id, &username, &content).await?;
+    let _ = state.db.log_audit(Some(&server_id), "security.authorized_keys", &username, "ok", &msg);
+    Ok(msg)
+}
+
+
+#[tauri::command]
+pub async fn security_apply_sshd_hardening(
+    state: State<'_, AppState>,
+    server_id: String,
+    port: u16,
+    permit_root_login: String,
+    password_auth: bool,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = ops::apply_sshd_hardening(&state.ssh_pool, &server_id, port, &permit_root_login, password_auth).await?;
+    let _ = state.db.log_audit(Some(&server_id), "security.sshd_hardening", &format!("port:{port}"), "ok", &msg);
+    Ok(msg)
+}
+
+
+// ─── v1.2 Process Kill, SFTP Grep/Archive, Caddy, VPN, Update & Logs ────────
+
+#[tauri::command]
+pub async fn process_kill(
+    state: State<'_, AppState>,
+    server_id: String,
+    pid: u32,
+    force: bool,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = ops::kill_process(&state.ssh_pool, &server_id, pid, force).await?;
+    let _ = state.db.log_audit(Some(&server_id), "process.kill", &pid.to_string(), "ok", &msg);
+    Ok(msg)
+}
+
+
+#[tauri::command]
+pub async fn sftp_grep_search(
+    state: State<'_, AppState>,
+    server_id: String,
+    dir: String,
+    query: String,
+) -> AppResult<Vec<RemoteGrepMatch>> {
+    let _ = state.vault.get_key()?;
+    ops::remote_grep_search(&state.ssh_pool, &server_id, &dir, &query).await
+}
+
+#[tauri::command]
+pub async fn sftp_extract_archive(
+    state: State<'_, AppState>,
+    server_id: String,
+    archive_path: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = ops::remote_extract_archive(&state.ssh_pool, &server_id, &archive_path).await?;
+    let _ = state.db.log_audit(Some(&server_id), "sftp.extract", &archive_path, "ok", &msg);
+    Ok(msg)
+}
+
+
+#[tauri::command]
+pub async fn sftp_compress_path(
+    state: State<'_, AppState>,
+    server_id: String,
+    target_path: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let out = ops::remote_compress_path(&state.ssh_pool, &server_id, &target_path).await?;
+    let _ = state.db.log_audit(Some(&server_id), "sftp.compress", &target_path, "ok", &out);
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn caddy_overview(state: State<'_, AppState>, server_id: String) -> AppResult<CaddyOverview> {
+    let _ = state.vault.get_key()?;
+    ops::get_caddy_overview(&state.ssh_pool, &server_id).await
+}
+
+#[tauri::command]
+pub async fn caddy_save_config(
+    state: State<'_, AppState>,
+    server_id: String,
+    content: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = ops::save_caddyfile(&state.ssh_pool, &server_id, &content).await?;
+    let _ = state.db.log_audit(Some(&server_id), "caddy.save", "/etc/caddy/Caddyfile", "ok", &msg);
+    Ok(msg)
+}
+
+
+#[tauri::command]
+pub async fn vpn_overview(state: State<'_, AppState>, server_id: String) -> AppResult<VpnOverview> {
+    let _ = state.vault.get_key()?;
+    ops::get_vpn_overview(&state.ssh_pool, &server_id).await
+}
+
+#[tauri::command]
+pub async fn app_check_update() -> AppResult<AppUpdateInfo> {
+    ops::check_app_update().await
+}
+
+#[tauri::command]
+pub async fn terminal_append_session_log(
+    state: State<'_, AppState>,
+    server_name: String,
+    chunk: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let path = ops::append_session_log(state.db.db_path(), &server_name, &chunk)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn terminal_open_logs_dir(state: State<'_, AppState>) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let dir = state
+        .db
+        .db_path()
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("session-logs");
+    std::fs::create_dir_all(&dir)?;
+    let dir_str = dir.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(&dir_str).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&dir_str).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&dir_str).spawn();
+    }
+    Ok(dir_str)
+}
+
+// =========================================================================
+// Local PC Backup & Restore Commands
+// =========================================================================
+
+#[tauri::command]
+pub async fn backup_default_local_dir() -> AppResult<String> {
+    Ok(backup::default_local_backup_dir())
+}
+
+#[tauri::command]
+pub async fn backup_open_local_dir(dir: String) -> AppResult<String> {
+    let trimmed = dir.trim();
+    let target = if trimmed.is_empty() {
+        backup::default_local_backup_dir()
+    } else {
+        trimmed.to_string()
+    };
+    std::fs::create_dir_all(&target)?;
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(&target).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&target).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&target).spawn();
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+pub async fn backup_list_local_files(dir: String) -> AppResult<Vec<LocalBackupFile>> {
+    let target = if dir.trim().is_empty() {
+        backup::default_local_backup_dir()
+    } else {
+        dir
+    };
+    backup::list_local_backup_files(&target)
+}
+
+#[tauri::command]
+pub async fn backup_pull_run_to_local(
+    state: State<'_, AppState>,
+    run_id: String,
+    local_dir: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let run = state.db.get_backup_run(&run_id)?;
+    let dest = backup::pull_run_to_local(&state.ssh_pool, &state.db, &run, &local_dir).await?;
+    let _ = state.db.log_audit(
+        Some(&run.server_id),
+        "backup.pull_local",
+        &dest,
+        "ok",
+        &run.archive_path,
+    );
+    Ok(dest)
+}
+
+#[tauri::command]
+pub async fn backup_restore_from_local(
+    state: State<'_, AppState>,
+    job_id: String,
+    local_file_path: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let job = state.db.get_backup_job(&job_id)?;
+    let msg =
+        backup::restore_from_local_file(&state.ssh_pool, &state.db, &job, &local_file_path)
+            .await?;
+    let _ = state.db.log_audit(
+        Some(&job.server_id),
+        "backup.restore_local",
+        &local_file_path,
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+
+// =========================================================================
+// Database Studio Commands (Profiles, Discovery, Browse, Schema, CRUD, Dump)
+// =========================================================================
+
+#[tauri::command]
+pub async fn db_discover_services(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> AppResult<Vec<DiscoveredDbService>> {
+    let _ = state.vault.get_key()?;
+    database::discover_db_services(&state.ssh_pool, &server_id).await
+}
+
+#[tauri::command]
+pub async fn db_list_connections(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> AppResult<Vec<DbConnectionProfile>> {
+    let key = state.vault.get_key()?;
+    state.db.list_db_connections(&server_id, &key)
+}
+
+#[tauri::command]
+pub async fn db_upsert_connection(
+    state: State<'_, AppState>,
+    input: UpsertDbConnectionInput,
+) -> AppResult<DbConnectionProfile> {
+    let key = state.vault.get_key()?;
+    state.db.upsert_db_connection(&input, &key)
+}
+
+#[tauri::command]
+pub async fn db_delete_connection(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let _ = state.vault.get_key()?;
+    state.db.delete_db_connection(&id)
+}
+
+#[tauri::command]
+pub async fn db_describe_table(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: String,
+) -> AppResult<DbTableStructure> {
+    let _ = state.vault.get_key()?;
+    database::describe_table(&state.ssh_pool, &server_id, &spec, &table).await
+}
+
+#[tauri::command]
+pub async fn db_browse_table(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: String,
+    page: Option<u32>,
+    page_size: Option<u32>,
+    order_by: Option<String>,
+    order_dir: Option<String>,
+    filter_col: Option<String>,
+    filter_val: Option<String>,
+) -> AppResult<DbBrowseResult> {
+    let _ = state.vault.get_key()?;
+    database::browse_table(
+        &state.ssh_pool,
+        &server_id,
+        &spec,
+        &table,
+        page.unwrap_or(1),
+        page_size.unwrap_or(50),
+        order_by.as_deref(),
+        order_dir.as_deref(),
+        filter_col.as_deref(),
+        filter_val.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn db_update_cell(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: String,
+    pk_col: String,
+    pk_val: String,
+    target_col: String,
+    new_value: Option<String>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = database::update_cell(
+        &state.ssh_pool,
+        &server_id,
+        &spec,
+        &table,
+        &pk_col,
+        &pk_val,
+        &target_col,
+        new_value.as_deref(),
+    )
+    .await?;
+    let _ = state.db.log_audit(
+        Some(&server_id),
+        "db.update_cell",
+        &format!("{}.{}.{}", spec.database, table, target_col),
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn db_insert_row(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: String,
+    fields: Vec<DbRowFieldInput>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = database::insert_row(&state.ssh_pool, &server_id, &spec, &table, &fields).await?;
+    let _ = state.db.log_audit(
+        Some(&server_id),
+        "db.insert_row",
+        &format!("{}.{}", spec.database, table),
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn db_delete_rows(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: String,
+    pk_col: String,
+    pk_vals: Vec<String>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = database::delete_rows(&state.ssh_pool, &server_id, &spec, &table, &pk_col, &pk_vals)
+        .await?;
+    let _ = state.db.log_audit(
+        Some(&server_id),
+        "db.delete_rows",
+        &format!("{}.{}", spec.database, table),
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn db_create_database(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    db_name: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = database::create_database(&state.ssh_pool, &server_id, &spec, &db_name).await?;
+    let _ = state
+        .db
+        .log_audit(Some(&server_id), "db.create_database", &db_name, "ok", &msg);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn db_table_maintenance(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: String,
+    action: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg =
+        database::table_maintenance(&state.ssh_pool, &server_id, &spec, &table, &action).await?;
+    let _ = state.db.log_audit(
+        Some(&server_id),
+        &format!("db.{action}"),
+        &format!("{}.{}", spec.database, table),
+        "ok",
+        &msg,
+    );
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn db_export_sql(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    table: Option<String>,
+    local_path: String,
+) -> AppResult<u64> {
+    let _ = state.vault.get_key()?;
+    let bytes = database::export_sql_dump(
+        &state.ssh_pool,
+        &state.db,
+        &server_id,
+        &spec,
+        table.as_deref(),
+        &local_path,
+    )
+    .await?;
+    let _ = state.db.log_audit(
+        Some(&server_id),
+        "db.export_sql",
+        &local_path,
+        "ok",
+        &format!("{bytes} bytes"),
+    );
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn db_redis_set_key(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    key: String,
+    value: String,
+    ttl_secs: Option<i64>,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = database::redis_set_key(&state.ssh_pool, &server_id, &spec, &key, &value, ttl_secs)
+        .await?;
+    let _ = state
+        .db
+        .log_audit(Some(&server_id), "db.redis_set", &key, "ok", &msg);
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn db_redis_delete_key(
+    state: State<'_, AppState>,
+    server_id: String,
+    spec: DbConnSpec,
+    key: String,
+) -> AppResult<String> {
+    let _ = state.vault.get_key()?;
+    let msg = database::redis_delete_key(&state.ssh_pool, &server_id, &spec, &key).await?;
+    let _ = state
+        .db
+        .log_audit(Some(&server_id), "db.redis_del", &key, "ok", &msg);
+    Ok(msg)
 }
