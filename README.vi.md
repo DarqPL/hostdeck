@@ -16,7 +16,7 @@
 ## Tải về & Yêu cầu
 
 - **Hệ điều hành**: Windows 10 / 11 (64-bit, có sẵn Microsoft Edge WebView2).
-- **Cài đặt**: Tải bản chạy trực tiếp 1 file `hostdeck-portable-x64.exe` hoặc bộ cài Windows (`.exe` / `.msi`) tại mục [Releases](https://github.com/DarqPL/hostdeck/releases).
+- **Cài đặt**: Tải bản chạy trực tiếp 1 file `hostdeck-portable-x64.exe` hoặc bộ cài Windows (`.exe` / `.msi`) tại mục [Releases](https://github.com/ttkienn/hostdeck/releases).
 - **VPS hỗ trợ**: Linux (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Alpine...) kết nối qua SSH (Password, Private Key, Ed25519 hoặc ProxyJump/Bastion).
 - **Ngôn ngữ & Giao diện**: Tiếng Việt / English, chế độ Tối / Sáng, nút che toàn bộ IP trên UI khi chụp màn hình.
 
@@ -226,6 +226,6 @@ File thực thi xuất ra tại `src-tauri/target/release/nodepilot.exe`. Để 
 
 ## Author
 
-- **Hung (DarqPL)**
-- GitHub: [github.com/DarqPL](https://github.com/DarqPL)
-- Changelog: [CHANGELOG.md](CHANGELOG.md)
+- **Thiệu Trung Kiên**
+- GitHub: [github.com/ttkienn](https://github.com/ttkienn)
+- Facebook: [facebook.com/ttkiennn](https://www.facebook.com/ttkiennn/)

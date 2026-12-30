@@ -2,7 +2,7 @@
 name = "nodepilot"
 version = "1.4.0"
 description = "Hostdeck - Linux VPS manager for Windows"
-authors = ["Hung (DarqPL)"]
+authors = ["Thiệu Trung Kiên"]
 edition = "2021"
 default-run = "nodepilot"
 

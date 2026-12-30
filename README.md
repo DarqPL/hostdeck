@@ -16,7 +16,7 @@ Desktop Linux VPS manager for Windows. Runs locally with no cloud sync and no re
 ## Download & Requirements
 
 - **OS**: Windows 10 / 11 (64-bit, Microsoft Edge WebView2 included).
-- **Install**: Download `hostdeck-portable-x64.exe` (single portable file) or the Windows installer (`.exe` / `.msi`) from [Releases](https://github.com/DarqPL/hostdeck/releases).
+- **Install**: Download `hostdeck-portable-x64.exe` (single portable file) or the Windows installer (`.exe` / `.msi`) from [Releases](https://github.com/ttkienn/hostdeck/releases).
 - **Supported VPS**: Any Linux server (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Alpine, etc.) accessible over SSH (Password, Private Key, Ed25519, or ProxyJump/Bastion).
 - **UI**: English / Vietnamese, Dark / Light theme, one-click Hide IP toggle for screenshots.
 
@@ -240,6 +240,6 @@ The release workflow embeds the public key and the repository’s `releases/late
 
 ## Author
 
-- **Hung (DarqPL)**
-- GitHub: [github.com/DarqPL](https://github.com/DarqPL)
-- Changelog: [CHANGELOG.md](CHANGELOG.md)
+- **Thiệu Trung Kiên**
+- GitHub: [github.com/ttkienn](https://github.com/ttkienn)
+- Facebook: [facebook.com/ttkiennn](https://www.facebook.com/ttkiennn/)

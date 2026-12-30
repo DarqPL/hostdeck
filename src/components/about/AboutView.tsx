@@ -9,6 +9,8 @@ import {
   ExternalLink,
   Github,
   LifeBuoy,
+  Mail,
+  Globe,
   User,
 } from "lucide-react";
 import { api } from "../../lib/api";
@@ -19,6 +21,8 @@ import { installedVersion as APP_VERSION, releasesUrl as RELEASES_URL } from "..
 const REPO_URL = "https://github.com/DarqPL/hostdeck";
 const ISSUES_URL = "https://github.com/DarqPL/hostdeck/issues/new";
 const GITHUB_AUTHOR_URL = "https://github.com/DarqPL";
+const PORTFOLIO_URL = "https://anhhung.cv";
+const AUTHOR_EMAIL = "anhhung020904@gmail.com";
 
 export const AboutView: React.FC = () => {
   const { lang, pushToast } = useAppStore();
@@ -51,6 +55,22 @@ export const AboutView: React.FC = () => {
       copyVal: GITHUB_AUTHOR_URL,
       url: GITHUB_AUTHOR_URL,
       icon: Github,
+    },
+    {
+      key: "portfolio",
+      label: translate(lang, "about.portfolio"),
+      value: "anhhung.cv",
+      copyVal: PORTFOLIO_URL,
+      url: PORTFOLIO_URL,
+      icon: Globe,
+    },
+    {
+      key: "email",
+      label: "Email",
+      value: AUTHOR_EMAIL,
+      copyVal: AUTHOR_EMAIL,
+      url: `mailto:${AUTHOR_EMAIL}`,
+      icon: Mail,
     },
   ];
 
