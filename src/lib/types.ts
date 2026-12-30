@@ -154,6 +154,44 @@ export interface UploadPathResult {
   isDir: boolean;
 }
 
+export interface EnvFileInfo {
+  name: string;
+  path: string;
+  isExample: boolean;
+}
+
+export interface EnvProject {
+  name: string;
+  path: string;
+  types: string[];
+  envFiles: EnvFileInfo[];
+}
+
+export interface EnvScanResult {
+  projects: EnvProject[];
+  scannedAt: number;
+  roots: string[];
+}
+
+export interface EnvEntry {
+  line: number;
+  key: string;
+  value: string;
+}
+
+export interface EnvIssue {
+  line: number;
+  message: string;
+}
+
+export interface EnvFileContent {
+  path: string;
+  content: string;
+  entries: EnvEntry[];
+  issues: EnvIssue[];
+  hash: string;
+}
+
 export interface ConfigBackupRecord {
   id: string;
   serverId: string;
@@ -207,6 +245,7 @@ export type ActiveSection =
   | "monitor"
   | "terminal"
   | "files"
+  | "env"
   | "services"
   | "tmux"
   | "ports"

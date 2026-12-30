@@ -40,6 +40,11 @@
 
 ![SFTP File Manager](docs/screenshots/03-sftp-files.png)
 
+### Quản lý `.env`
+- Quét `/var/www`, `/opt`, `/srv`, `/root`, `/home` và `/app` để tìm dự án (Node, Python, PHP, Go, Rust, Docker) cùng các tệp `.env*`, hiển thị tức thì từ bộ nhớ đệm và tự làm mới mỗi 60 giây khi trang đang hiển thị.
+- Liệt kê từng cặp khóa/giá trị kèm số dòng, tìm kiếm, che giá trị nhạy cảm với nút hiện từng dòng và sao chép giá trị, kèm cảnh báo phân tích (trùng khóa, dòng không hợp lệ).
+- Sửa thô bằng Monaco với xác nhận bỏ thay đổi chưa lưu, phát hiện xung đột theo hash kèm nút tải lại, tôn trọng chế độ chỉ đọc của Cài đặt → Tệp và tự động tạo bản sao Time Machine trước khi lưu.
+
 ### Docker & Docker Compose
 - Quản lý Containers (Start, Stop, Restart, Remove, CPU/RAM), Images (Pull, Remove, Prune), Volumes, Networks và Compose Stacks.
 - Xem log trực tiếp, lọc log, chạy lệnh `exec` hoặc mở shell tương tác ngay trong tab Terminal.
@@ -191,7 +196,7 @@ npm install
 # 2. Chạy chế độ dev
 npm run tauri:dev
 
-# 3. Chạy kiểm thử Rust (32 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
+# 3. Chạy kiểm thử Rust (40 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 

@@ -26,6 +26,7 @@ use crate::modules::{
     diagnostics::{self, BenchmarkReport, DiagnosticOutput},
     podman,
     docker::{self, DeployComposeInput, DockerOverview},
+    env_manager::{self, EnvFileContent, EnvScanResult},
     fleet_ops::{self, BatchExecItemResult},
     maintenance::{
         self, CronJob, DiskUsageEntry, PackageStatus, SaveCronJobsInput, SystemMaintenanceInfo,
@@ -577,6 +578,59 @@ pub async fn sftp_read_file_base64(
 ) -> AppResult<String> {
     let _ = state.vault.get_key()?;
     sftp::read_file_base64(&state.ssh_pool, &server_id, &path).await
+}
+
+// --- Env Manager ---
+
+#[tauri::command]
+pub async fn env_scan_projects(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> AppResult<EnvScanResult> {
+    let _ = state.vault.get_key()?;
+    env_manager::scan_projects(&state.ssh_pool, &server_id).await
+}
+
+#[tauri::command]
+pub async fn env_read_file(
+    state: State<'_, AppState>,
+    server_id: String,
+    path: String,
+) -> AppResult<EnvFileContent> {
+    let _ = state.vault.get_key()?;
+    env_manager::read_env_file(&state.ssh_pool, &server_id, &path).await
+}
+
+#[tauri::command]
+pub async fn env_save_file(
+    state: State<'_, AppState>,
+    server_id: String,
+    path: String,
+    content: String,
+    expected_hash: String,
+) -> AppResult<EnvFileContent> {
+    let _ = state.vault.get_key()?;
+    let (saved, backup_id) = env_manager::save_env_file(
+        &state.ssh_pool,
+        &state.db,
+        &server_id,
+        &path,
+        &content,
+        &expected_hash,
+    )
+    .await?;
+    state.db.log_audit(
+        Some(&server_id),
+        "env.save",
+        &saved.path,
+        "ok",
+        &format!(
+            "Saved {} key(s) (backup_id={})",
+            saved.entries.len(),
+            backup_id.as_deref().unwrap_or("unchanged")
+        ),
+    );
+    Ok(saved)
 }
 
 #[tauri::command]

@@ -28,6 +28,8 @@ import type {
   DirSizeEntry,
   DiskUsageEntry,
   DockerOverview,
+  EnvFileContent,
+  EnvScanResult,
   Fail2BanStatus,
   FirewallActionResult,
   ListeningPort,
@@ -166,6 +168,24 @@ export const api = {
     invoke<UploadPathResult>("sftp_upload_path", { serverId, localPath, remoteDir }),
   sftpDownloadFile: (serverId: string, remotePath: string, localPath: string) =>
     invoke<number>("sftp_download_file", { serverId, remotePath, localPath }),
+
+  // Env Manager
+  envScanProjects: (serverId: string) =>
+    invoke<EnvScanResult>("env_scan_projects", { serverId }),
+  envReadFile: (serverId: string, path: string) =>
+    invoke<EnvFileContent>("env_read_file", { serverId, path }),
+  envSaveFile: (
+    serverId: string,
+    path: string,
+    content: string,
+    expectedHash: string
+  ) =>
+    invoke<EnvFileContent>("env_save_file", {
+      serverId,
+      path,
+      content,
+      expectedHash,
+    }),
 
   listConfigBackups: (serverId: string, remotePath?: string | null) =>
     invoke<ConfigBackupRecord[]>("list_config_backups", {

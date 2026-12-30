@@ -434,11 +434,15 @@ impl MockVpsState {
             "/opt",
             "/opt/nodepilot-demo",
             "/opt/stacks",
+            "/srv",
+            "/srv/analytics api",
             "/var",
             "/var/backups",
             "/var/backups/nodepilot",
             "/var/log",
             "/var/log/nginx",
+            "/var/www",
+            "/var/www/shop",
             "/root",
             "/home",
             "/tmp",
@@ -480,6 +484,36 @@ impl MockVpsState {
                 "/opt/nodepilot-demo/.env",
                 0o600,
                 "NODE_ENV=production\nPORT=8080\nDATABASE_URL=postgres://app:changeme@postgres:5432/app\nREDIS_URL=redis://redis:6379\nLOG_LEVEL=info\n",
+            ),
+            (
+                "/var/www/shop/package.json",
+                0o644,
+                "{\n  \"name\": \"shop\",\n  \"private\": true,\n  \"scripts\": {\n    \"start\": \"node server.js\"\n  }\n}\n",
+            ),
+            (
+                "/var/www/shop/Dockerfile",
+                0o644,
+                "FROM node:20-alpine\nWORKDIR /app\nCOPY . .\nCMD [\"node\", \"server.js\"]\n",
+            ),
+            (
+                "/var/www/shop/.env",
+                0o600,
+                "NODE_ENV=production\nPORT=3000\nAPP_NAME=\"Shop Frontend\"\nDATABASE_URL=postgres://shop:supersecret@db:5432/shop\nSESSION_SECRET=change-me-in-production\nSTRIPE_API_KEY=sk_test_demo\n",
+            ),
+            (
+                "/var/www/shop/.env.example",
+                0o644,
+                "NODE_ENV=development\nPORT=3000\nAPP_NAME=\"Shop Frontend\"\nDATABASE_URL=postgres://shop:changeme@localhost:5432/shop\nSESSION_SECRET=replace-me\nSTRIPE_API_KEY=sk_test_xxx\n",
+            ),
+            (
+                "/srv/analytics api/pyproject.toml",
+                0o644,
+                "[project]\nname = \"analytics-api\"\nversion = \"0.1.0\"\n",
+            ),
+            (
+                "/srv/analytics api/.env",
+                0o600,
+                "export PYTHONUNBUFFERED=1\nLOG_LEVEL=info\nAPI_TOKEN=demo-analytics-token\n# worker settings\nMAX_WORKERS=4 # concurrency cap\n",
             ),
             (
                 "/var/log/syslog",
@@ -1111,10 +1145,69 @@ udp   UNCONN 0      0      0.0.0.0:51820       0.0.0.0:*         users:((\"wireg
         }
     }
 
+    fn render_env_scan_output(&self) -> String {
+        use crate::modules::env_manager::{
+            PATHS_MARKER, PRUNE_DIRS, PROJECT_MARKERS, ROOTS_MARKER, SCAN_ROOTS,
+        };
+
+        let vfs = self.vfs.lock().unwrap_or_else(|e| e.into_inner());
+        let existing_roots: Vec<&str> = SCAN_ROOTS
+            .iter()
+            .copied()
+            .filter(|root| vfs.get(*root).is_some_and(|node| node.is_dir))
+            .collect();
+
+        let mut out = String::new();
+        out.push_str(ROOTS_MARKER);
+        out.push('\0');
+        for root in &existing_roots {
+            out.push_str(root);
+            out.push('\0');
+        }
+        out.push_str(PATHS_MARKER);
+        out.push('\0');
+
+        for (path, node) in vfs.iter() {
+            if node.is_dir || !path.starts_with('/') {
+                continue;
+            }
+            let Some(root) = existing_roots
+                .iter()
+                .copied()
+                .find(|root| path.starts_with(&format!("{root}/")))
+            else {
+                continue;
+            };
+            let prefix = format!("{root}/");
+            let Some(relative) = path.strip_prefix(prefix.as_str()) else {
+                continue;
+            };
+            let parts: Vec<&str> = relative.split('/').collect();
+            if parts.is_empty() || parts.len() > 5 {
+                continue;
+            }
+            if parts[..parts.len() - 1]
+                .iter()
+                .any(|part| PRUNE_DIRS.contains(part))
+            {
+                continue;
+            }
+            let name = *parts.last().unwrap_or(&"");
+            if name.starts_with(".env") || PROJECT_MARKERS.contains(&name) {
+                out.push_str(path);
+                out.push('\0');
+            }
+        }
+        out
+    }
+
     fn execute_shell_cmd(&self, cmd: &str, cwd: &mut String) -> (String, u32) {
         let trimmed = cmd.trim();
         if trimmed.is_empty() {
             return (String::new(), 0);
+        }
+        if trimmed.contains("__HOSTDECK_ENV_ROOTS__") && trimmed.contains("__HOSTDECK_ENV_PATHS__") {
+            return (self.render_env_scan_output(), 0);
         }
         if trimmed.contains("===HOSTNAME===") && trimmed.contains("===STAT===") {
             return (self.generate_metrics_output(), 0);

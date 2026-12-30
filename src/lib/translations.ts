@@ -86,6 +86,7 @@ const DICT: Record<string, { vi: string; en: string }> = {
   "sec.monitor": { vi: "Tổng quan", en: "Overview" },
   "sec.terminal": { vi: "Terminal", en: "Terminal" },
   "sec.files": { vi: "Tệp tin", en: "Files" },
+  "sec.env": { vi: "Env", en: "Env" },
   "sec.docker": { vi: "Docker", en: "Docker" },
   "sec.podman": { vi: "Podman", en: "Podman" },
   "sec.proxy": { vi: "Proxy & Tunnel", en: "Proxy & Tunnel" },
@@ -1173,6 +1174,10 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Duyệt file 2 khung Local & Remote",
     en: "Dual-pane local and remote file manager",
   },
+  "commandPalette.discoverProjectEnvFilesAndEditSafely": {
+    vi: "Khám phá tệp .env của dự án và sửa an toàn",
+    en: "Discover project .env files and edit them safely",
+  },
   "commandPalette.cloudflareTunnelCloudflaredNginxSsl": {
     vi: "Cloudflare Tunnel (cloudflared), Nginx và SSL",
     en: "Cloudflare Tunnel (cloudflared), Nginx & SSL",
@@ -1864,6 +1869,118 @@ const DICT: Record<string, { vi: string; en: string }> = {
     vi: "Nhấp đúp để gắn vào cửa sổ và khung này",
     en: "Double-click to attach to this window and pane",
   },
+
+  // Env Manager
+  "env.autoRefreshHint": {
+    vi: "Tự động làm mới mỗi 60 giây khi trang đang hiển thị",
+    en: "Auto-refreshes every 60 seconds while the page is visible",
+  },
+  "env.rescan": { vi: "Quét lại", en: "Rescan" },
+  "env.scanning": { vi: "Đang quét…", en: "Scanning…" },
+  "env.lastScan": { vi: "Quét lúc {time}", en: "Scanned {time}" },
+  "env.justNow": { vi: "vừa xong", en: "just now" },
+  "env.secondsAgo": { vi: "{count} giây trước", en: "{count}s ago" },
+  "env.minutesAgo": { vi: "{count} phút trước", en: "{count}m ago" },
+  "env.hoursAgo": { vi: "{count} giờ trước", en: "{count}h ago" },
+  "env.daysAgo": { vi: "{count} ngày trước", en: "{count}d ago" },
+  "env.cachedWarning": {
+    vi: "Đang hiển thị dữ liệu đã lưu. Làm mới thất bại: {error}",
+    en: "Showing cached projects. Refresh failed: {error}",
+  },
+  "env.retry": { vi: "Thử lại", en: "Retry" },
+  "env.scanFailed": {
+    vi: "Không thể quét dự án trên máy chủ.",
+    en: "Couldn't scan projects on the server.",
+  },
+  "env.projects": { vi: "Dự án", en: "Projects" },
+  "env.searchProjectsPlaceholder": {
+    vi: "Tìm theo tên, đường dẫn hoặc loại…",
+    en: "Search name, path, or type…",
+  },
+  "env.clearSearch": { vi: "Xóa tìm kiếm", en: "Clear search" },
+  "env.noProjects": {
+    vi: "Không tìm thấy dự án nào có tệp .env.",
+    en: "No projects with .env files found.",
+  },
+  "env.scanRootsHint": {
+    vi: "Thư mục đã quét: {roots}",
+    en: "Scanned roots: {roots}",
+  },
+  "env.noMatchingProjects": {
+    vi: "Không có dự án nào khớp bộ lọc.",
+    en: "No projects match your search.",
+  },
+  "env.envFileCount": { vi: "{count} tệp env", en: "{count} env file(s)" },
+  "env.selectProject": {
+    vi: "Chọn một dự án ở bên trái để xem các tệp .env.",
+    en: "Select a project on the left to view its .env files.",
+  },
+  "env.noEnvFiles": {
+    vi: "Dự án này không có tệp .env nào.",
+    en: "This project has no .env files.",
+  },
+  "env.selectEnvFile": {
+    vi: "Chọn một tệp .env để xem nội dung.",
+    en: "Select an .env file to view its contents.",
+  },
+  "env.exampleBadge": { vi: "mẫu", en: "example" },
+  "env.loadingFile": { vi: "Đang tải tệp…", en: "Loading file…" },
+  "env.reload": { vi: "Tải lại", en: "Reload" },
+  "env.entriesCount": { vi: "{count} biến", en: "{count} entries" },
+  "env.editRaw": { vi: "Sửa thô", en: "Edit raw" },
+  "env.saving": { vi: "Đang lưu…", en: "Saving…" },
+  "env.unsaved": { vi: "Chưa lưu", en: "Unsaved" },
+  "env.readOnlyHint": {
+    vi: "Chế độ chỉ đọc trong Cài đặt → Tệp đang chặn chỉnh sửa.",
+    en: "Read-only Files access blocks editing (Settings → Files).",
+  },
+  "env.searchEntriesPlaceholder": {
+    vi: "Tìm khóa hoặc giá trị…",
+    en: "Search keys or values…",
+  },
+  "env.noEntries": {
+    vi: "Tệp này không có biến môi trường nào.",
+    en: "No environment entries in this file.",
+  },
+  "env.noMatchingEntries": {
+    vi: "Không có biến nào khớp bộ lọc.",
+    en: "No entries match your search.",
+  },
+  "env.lineColumn": { vi: "Dòng", en: "Line" },
+  "env.keyColumn": { vi: "Khóa", en: "Key" },
+  "env.valueColumn": { vi: "Giá trị", en: "Value" },
+  "env.actionsColumn": { vi: "Thao tác", en: "Actions" },
+  "env.maskedValue": { vi: "Giá trị bị ẩn", en: "Masked value" },
+  "env.showValue": { vi: "Hiện giá trị", en: "Reveal value" },
+  "env.hideValue": { vi: "Ẩn giá trị", en: "Hide value" },
+  "env.copyValue": { vi: "Sao chép giá trị", en: "Copy value" },
+  "env.copiedValue": {
+    vi: "Đã sao chép giá trị của {key}.",
+    en: "Copied value of {key}.",
+  },
+  "env.copyFailed": {
+    vi: "Không thể sao chép vào clipboard.",
+    en: "Couldn't copy to clipboard.",
+  },
+  "env.lineNumber": { vi: "Dòng {line}", en: "Line {line}" },
+  "env.parseIssues": {
+    vi: "{count} cảnh báo phân tích",
+    en: "{count} parse warning(s)",
+  },
+  "env.conflictError": {
+    vi: "Tệp đã thay đổi trên máy chủ kể từ lần tải trước. Hãy tải lại trước khi lưu.",
+    en: "The file changed on the server since it was loaded. Reload it before saving.",
+  },
+  "env.discardTitle": {
+    vi: "Bỏ thay đổi chưa lưu?",
+    en: "Discard unsaved changes?",
+  },
+  "env.discardMessage": {
+    vi: "Bạn có thay đổi chưa lưu trong tệp .env này. Tiếp tục sẽ mất các thay đổi đó.",
+    en: "You have unsaved changes in this .env file. Continuing will discard them.",
+  },
+  "env.discardConfirm": { vi: "Bỏ thay đổi", en: "Discard" },
+  "env.savedToast": { vi: "Đã lưu {name}.", en: "Saved {name}." },
 };
 
 export type TranslationValues = Record<string, string | number>;

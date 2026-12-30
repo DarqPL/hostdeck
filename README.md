@@ -40,6 +40,11 @@ Desktop Linux VPS manager for Windows. Runs locally with no cloud sync and no re
 
 ![SFTP File Manager](docs/screenshots/03-sftp-files.png)
 
+### `.env` Manager
+- Scans `/var/www`, `/opt`, `/srv`, `/root`, `/home`, and `/app` to discover projects (Node, Python, PHP, Go, Rust, Docker) and their `.env*` files, with cached instant display and 60-second auto-refresh while visible.
+- Shows parsed key/value entries with line numbers, search, secret masking with per-row reveal and copy-value buttons, plus inline parser warnings for duplicate keys or invalid lines.
+- Raw Monaco editing with unsaved-change confirmation, hash-based conflict detection with a Reload action, read-only enforcement from Files access settings, and automatic Time Machine backups before saving.
+
 ### Docker & Docker Compose
 - Manage containers (start, stop, restart, remove, CPU/RAM stats), images (pull, remove, prune), volumes, networks, and Compose stacks.
 - Live log viewer with filter, inline `exec`, and interactive container shell in a terminal tab.
@@ -191,7 +196,7 @@ npm install
 # 2. Run in development mode
 npm run tauri:dev
 
-# 3. Run Rust test suite (32 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
+# 3. Run Rust test suite (40 tests: Vault, SSH, tmux, PM2, MCP Server, Command Guard, E2E)
 cd src-tauri
 cargo test
 
